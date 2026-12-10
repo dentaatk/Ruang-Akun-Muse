@@ -74,8 +74,8 @@ class SessionManager(
         live[currentId ?: return]?.reload()
     }
 
-    fun reloadAll() {
-        live.values.forEach { it.reload() }
+    fun reload(id: String) {
+        live[id]?.reload()
     }
 
     fun flush() {
