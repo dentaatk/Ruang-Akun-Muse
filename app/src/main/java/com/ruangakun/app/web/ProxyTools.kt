@@ -1,0 +1,126 @@
+package com.ruangakun.app.web
+
+import android.util.Base64
+import com.ruangakun.app.data.ProxyPoolEntry
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Ambil kolam proxy otomatis dari Webshare + tes kecepatan kolam.
+ * API key milik pengguna, hanya tersimpan di HP dan hanya dikirim ke
+ * proxy.webshare.io. Semua fungsi di sini blocking — panggil dari
+ * background thread/coroutine IO.
+ */
+object ProxyTools {
+
+    /**
+     * GET daftar proxy Webshare (mode direct). Kalau [usOnly], hanya
+     * country_code == "US" yang diambil. Proxy yang valid=false dibuang.
+     * Melempar Exception dengan pesan Bahasa Indonesia kalau gagal.
+     */
+    fun fetchWebsharePool(apiKey: String, usOnly: Boolean): List<ProxyPoolEntry> {
+        val key = apiKey.trim()
+        require(key.isNotEmpty()) { "API key Webshare masih kosong" }
+        val result = mutableListOf<ProxyPoolEntry>()
+        var page = 1
+        while (page <= 10) {
+            val url = URL(
+                "https://proxy.webshare.io/api/v2/proxy/list/" +
+                    "?mode=direct&page=$page&page_size=100",
+            )
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15_000
+                readTimeout = 20_000
+                setRequestProperty("Authorization", "Token $key")
+                setRequestProperty("Accept", "application/json")
+            }
+            val code = conn.responseCode
+            if (code == 401 || code == 403) {
+                conn.disconnect()
+                throw IllegalStateException("API key Webshare ditolak (HTTP $code). Cek lagi key-nya di dashboard Webshare → API Keys.")
+            }
+            if (code !in 200..299) {
+                conn.disconnect()
+                throw IllegalStateException("Webshare menjawab HTTP $code. Coba lagi sebentar lagi.")
+            }
+            val body = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            conn.disconnect()
+            val root = JSONObject(body)
+            val results = root.optJSONArray("results") ?: break
+            for (i in 0 until results.length()) {
+                val o = results.optJSONObject(i) ?: continue
+                if (!o.optBoolean("valid", true)) continue
+                val country = o.optString("country_code").uppercase()
+                if (usOnly && country != "US") continue
+                val host = o.optString("proxy_address")
+                val port = o.optInt("port", 0)
+                if (host.isBlank() || port !in 1..65535) continue
+                result += ProxyPoolEntry(
+                    host = host,
+                    port = port,
+                    username = o.optString("username"),
+                    password = o.optString("password"),
+                    countryCode = country,
+                )
+            }
+            if (root.isNull("next") || results.length() == 0) break
+            page++
+        }
+        return result.distinctBy { "${it.host}:${it.port}:${it.username}" }
+    }
+
+    /**
+     * Tes kecepatan semua proxy kolam secara paralel (maks 6 bersamaan).
+     * Yang diukur: waktu konek ke proxy + CONNECT ke api.ipify.org:443
+     * sampai proxy menjawab 200. Hasil dikembalikan sebagai salinan daftar
+     * dengan speedMs terisi (-1 kalau gagal/timeout), urutan asli dipertahankan.
+     */
+    fun testPoolSpeed(pool: List<ProxyPoolEntry>): List<ProxyPoolEntry> {
+        if (pool.isEmpty()) return pool
+        val executor = Executors.newFixedThreadPool(minOf(6, pool.size))
+        try {
+            val futures = pool.map { entry -> executor.submit<Long> { testOne(entry) } }
+            return pool.mapIndexed { index, entry ->
+                val ms = runCatching { futures[index].get(30, TimeUnit.SECONDS) }.getOrDefault(-1L)
+                entry.copy(speedMs = ms)
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    private fun testOne(entry: ProxyPoolEntry): Long {
+        val start = System.nanoTime()
+        return try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(entry.host, entry.port), 8_000)
+                socket.soTimeout = 8_000
+                val auth = if (entry.username.isNotEmpty()) {
+                    val raw = "${entry.username}:${entry.password}".toByteArray(Charsets.UTF_8)
+                    "\r\nProxy-Authorization: Basic " +
+                        Base64.encodeToString(raw, Base64.NO_WRAP)
+                } else {
+                    ""
+                }
+                val request = "CONNECT api.ipify.org:443 HTTP/1.1\r\n" +
+                    "Host: api.ipify.org:443$auth\r\n\r\n"
+                socket.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
+                socket.getOutputStream().flush()
+                val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+                val statusLine = reader.readLine() ?: return -1L
+                if (!statusLine.contains(" 200")) return -1L
+                (System.nanoTime() - start) / 1_000_000
+            }
+        } catch (_: Exception) {
+            -1L
+        }
+    }
+}
