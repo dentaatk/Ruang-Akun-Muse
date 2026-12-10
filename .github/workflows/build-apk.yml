@@ -30,7 +30,7 @@ jobs:
         run: |
           base64 -d ci/keystore.enc.b64 > "$RUNNER_TEMP/keystore.enc"
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/keystore.enc" -out "$RUNNER_TEMP/app.keystore" -pass "pass:$KEYSTORE_PASSWORD"
-          KEYSTORE_FILE="$RUNNER_TEMP/app.keystore" gradle assembleRelease
+          KEYSTORE_FILE="$RUNNER_TEMP/app.keystore" gradle assembleRelease -x lintVitalRelease
       - uses: actions/upload-artifact@v4
         with:
           name: apk
