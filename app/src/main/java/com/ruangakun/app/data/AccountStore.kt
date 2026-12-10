@@ -8,7 +8,11 @@ import java.util.UUID
 /** id dipakai sebagai nama profil WebView dan tidak pernah dipakai ulang. */
 data class Account(val id: String, val name: String)
 
-/** Satu proxy untuk semua akun. Semua field mulai kosong; pengguna yang mengisinya. */
+/**
+ * Proxy milik satu akun. Semua field mulai kosong; pengguna yang mengisinya.
+ * ProxyController Android berlaku per proses, jadi proxy yang dipakai adalah
+ * proxy akun yang sedang aktif (mengikuti akun yang dibuka).
+ */
 data class ProxySettings(
     val enabled: Boolean = false,
     val host: String = "",
@@ -16,6 +20,76 @@ data class ProxySettings(
     val username: String = "",
     val password: String = "",
 )
+
+/**
+ * Satu entri kolam proxy: daftar proxy cadangan (mis. dari Webshare) yang
+ * ditempel pengguna sendiri di aplikasi, lalu disebar ke akun-akun.
+ * Kolam mulai kosong; tidak ada kredensial yang ditanam di kode.
+ */
+data class ProxyPoolEntry(
+    val host: String,
+    val port: Int,
+    val username: String = "",
+    val password: String = "",
+) {
+    fun toSettings() = ProxySettings(enabled = true, host = host, port = port, username = username, password = password)
+}
+
+/**
+ * Urai daftar proxy yang ditempel pengguna, satu per baris. Format yang
+ * diterima: `host:port:username:password`, `host:port`, dan
+ * `username:password@host:port`. Baris kosong/tidak valid dilewati,
+ * duplikat (host+port+username sama) dibuang.
+ */
+fun parseProxyPool(text: String): List<ProxyPoolEntry> {
+    val result = mutableListOf<ProxyPoolEntry>()
+    val seen = mutableSetOf<String>()
+    text.lines().forEach { rawLine ->
+        val line = rawLine.trim()
+        if (line.isEmpty()) return@forEach
+        val entry = parseProxyLine(line) ?: return@forEach
+        if (seen.add("${entry.host}:${entry.port}:${entry.username}")) result += entry
+    }
+    return result
+}
+
+private fun parseProxyLine(line: String): ProxyPoolEntry? {
+    var username = ""
+    var password = ""
+    var hostPort = line
+    if ('@' in line) {
+        // username:password@host:port — password boleh mengandung ':'.
+        val at = line.lastIndexOf('@')
+        val credentials = line.substring(0, at)
+        hostPort = line.substring(at + 1)
+        val colon = credentials.indexOf(':')
+        if (colon < 0) return null
+        username = credentials.substring(0, colon).trim()
+        password = credentials.substring(colon + 1).trim()
+        if (username.isEmpty()) return null
+    }
+    val parts = hostPort.split(':').map { it.trim() }
+    val host: String
+    val port: Int
+    when {
+        parts.size == 2 -> {
+            host = parts[0]
+            port = parts[1].toIntOrNull() ?: return null
+        }
+        // host:port:username:password — password boleh mengandung ':'.
+        parts.size >= 4 && username.isEmpty() -> {
+            host = parts[0]
+            port = parts[1].toIntOrNull() ?: return null
+            username = parts[2]
+            password = parts.drop(3).joinToString(":")
+            if (username.isEmpty()) return null
+        }
+        else -> return null
+    }
+    if (host.isEmpty() || host.any { it.isWhitespace() || it == '/' }) return null
+    if (port !in 1..65535) return null
+    return ProxyPoolEntry(host, port, username, password)
+}
 
 class AccountStore(context: Context) {
     private val prefs = context.getSharedPreferences("accounts", Context.MODE_PRIVATE)
@@ -40,22 +114,114 @@ class AccountStore(context: Context) {
         get() = prefs.getBoolean(KEY_LOCK, false)
         set(value) = prefs.edit().putBoolean(KEY_LOCK, value).apply()
 
-    /** Satu proxy untuk semua akun, tersimpan di SharedPreferences privat aplikasi. */
-    var proxy: ProxySettings
-        get() = ProxySettings(
-            enabled = prefs.getBoolean(KEY_PROXY_ENABLED, false),
-            host = prefs.getString(KEY_PROXY_HOST, "").orEmpty(),
-            port = prefs.getInt(KEY_PROXY_PORT, 0),
-            username = prefs.getString(KEY_PROXY_USER, "").orEmpty(),
-            password = prefs.getString(KEY_PROXY_PASS, "").orEmpty(),
-        )
-        set(value) = prefs.edit()
-            .putBoolean(KEY_PROXY_ENABLED, value.enabled)
-            .putString(KEY_PROXY_HOST, value.host)
-            .putInt(KEY_PROXY_PORT, value.port)
-            .putString(KEY_PROXY_USER, value.username)
-            .putString(KEY_PROXY_PASS, value.password)
-            .apply()
+    /**
+     * Proxy per akun, tersimpan sebagai satu JSON map id akun -> pengaturan
+     * di SharedPreferences privat aplikasi.
+     *
+     * Migrasi sekali jalan dari v0.3: kalau map per akun belum ada tetapi
+     * proxy global lama ada, proxy lama disalin ke semua akun yang sudah ada
+     * supaya tidak ada yang berubah setelah update. Kunci lama dibiarkan
+     * apa adanya (tidak dipakai lagi).
+     */
+    fun loadProxies(accounts: List<Account>): Map<String, ProxySettings> {
+        val raw = prefs.getString(KEY_PROXIES, null)
+        if (raw != null) {
+            val known = accounts.mapTo(mutableSetOf()) { it.id }
+            return parseProxies(raw).filterKeys { it in known }
+        }
+        if (accounts.isEmpty() || !hasLegacyProxy()) return emptyMap()
+        val legacy = legacyProxy()
+        val migrated = accounts.associate { it.id to legacy }
+        writeProxies(migrated)
+        return migrated
+    }
+
+    fun saveProxy(accountId: String, settings: ProxySettings) {
+        val next = parseProxies(prefs.getString(KEY_PROXIES, null)).toMutableMap()
+        next[accountId] = settings
+        writeProxies(next)
+    }
+
+    fun deleteProxy(accountId: String) {
+        val next = parseProxies(prefs.getString(KEY_PROXIES, null)).toMutableMap()
+        if (next.remove(accountId) != null) writeProxies(next)
+    }
+
+    /** Kolam proxy cadangan, tersimpan sebagai JSON array di SharedPreferences privat. */
+    fun loadPool(): List<ProxyPoolEntry> {
+        val raw = prefs.getString(KEY_POOL, null) ?: return emptyList()
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return List(array.length()) { i -> array.optJSONObject(i) }
+            .filterNotNull()
+            .map {
+                ProxyPoolEntry(
+                    host = it.optString("host"),
+                    port = it.optInt("port", 0),
+                    username = it.optString("username"),
+                    password = it.optString("password"),
+                )
+            }
+            .filter { it.host.isNotBlank() && it.port in 1..65535 }
+    }
+
+    fun savePool(pool: List<ProxyPoolEntry>) {
+        val array = JSONArray()
+        pool.forEach { entry ->
+            array.put(
+                JSONObject()
+                    .put("host", entry.host)
+                    .put("port", entry.port)
+                    .put("username", entry.username)
+                    .put("password", entry.password),
+            )
+        }
+        prefs.edit().putString(KEY_POOL, array.toString()).apply()
+    }
+
+    private fun hasLegacyProxy(): Boolean = listOf(
+        KEY_PROXY_ENABLED, KEY_PROXY_HOST, KEY_PROXY_PORT, KEY_PROXY_USER, KEY_PROXY_PASS,
+    ).any(prefs::contains)
+
+    private fun legacyProxy() = ProxySettings(
+        enabled = prefs.getBoolean(KEY_PROXY_ENABLED, false),
+        host = prefs.getString(KEY_PROXY_HOST, "").orEmpty(),
+        port = prefs.getInt(KEY_PROXY_PORT, 0),
+        username = prefs.getString(KEY_PROXY_USER, "").orEmpty(),
+        password = prefs.getString(KEY_PROXY_PASS, "").orEmpty(),
+    )
+
+    private fun parseProxies(raw: String?): Map<String, ProxySettings> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyMap()
+        val result = mutableMapOf<String, ProxySettings>()
+        root.keys().forEach { id ->
+            val o = root.optJSONObject(id) ?: return@forEach
+            result[id] = ProxySettings(
+                enabled = o.optBoolean("enabled", false),
+                host = o.optString("host"),
+                port = o.optInt("port", 0),
+                username = o.optString("username"),
+                password = o.optString("password"),
+            )
+        }
+        return result
+    }
+
+    private fun writeProxies(proxies: Map<String, ProxySettings>) {
+        val root = JSONObject()
+        proxies.forEach { (id, s) ->
+            root.put(
+                id,
+                JSONObject()
+                    .put("enabled", s.enabled)
+                    .put("host", s.host)
+                    .put("port", s.port)
+                    .put("username", s.username)
+                    .put("password", s.password),
+            )
+        }
+        prefs.edit().putString(KEY_PROXIES, root.toString()).apply()
+    }
 
     /** Profil yang menunggu dihapus saat aplikasi dibuka berikutnya. */
     var pendingDeletion: Set<String>
@@ -66,6 +232,10 @@ class AccountStore(context: Context) {
         const val KEY_LIST = "list"
         const val KEY_LOCK = "lock"
         const val KEY_DELETE = "pending_deletion"
+        const val KEY_PROXIES = "proxies"
+        const val KEY_POOL = "proxy_pool"
+
+        // Kunci proxy global v0.3, hanya dibaca untuk migrasi.
         const val KEY_PROXY_ENABLED = "proxy_enabled"
         const val KEY_PROXY_HOST = "proxy_host"
         const val KEY_PROXY_PORT = "proxy_port"
