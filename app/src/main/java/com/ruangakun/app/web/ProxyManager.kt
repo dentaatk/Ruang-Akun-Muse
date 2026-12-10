@@ -9,8 +9,11 @@ import com.ruangakun.app.data.ProxySettings
 import java.util.concurrent.Executors
 
 /**
- * Satu proxy global untuk semua WebView di aplikasi. ProxyController
- * berlaku per proses, jadi tidak bisa beda proxy per akun.
+ * Proxy mengikuti akun yang sedang aktif. ProxyController berlaku per
+ * proses (satu proxy untuk semua WebView), jadi setiap kali pengguna
+ * berpindah akun, proxy akun tujuan yang diterapkan di sini. [active]
+ * selalu berisi pengaturan akun aktif terakhir yang diterapkan, termasuk
+ * untuk menjawab tantangan auth proxy.
  *
  * Kredensial proxy tidak pernah ditulis di kode; pengguna mengisinya
  * sendiri di dialog pengaturan dan tersimpan di SharedPreferences privat.
@@ -26,6 +29,17 @@ object ProxyManager {
     fun isSupported(): Boolean =
         WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
 
+    /** Jalur efektif: "host:port" kalau proxy benar-benar dipakai, kosong kalau langsung. */
+    private fun route(settings: ProxySettings): String =
+        if (settings.enabled && settings.host.isNotBlank() && settings.port in 1..65535) {
+            "${settings.host}:${settings.port}"
+        } else {
+            ""
+        }
+
+    /** True kalau jalur efektif [settings] sama dengan yang sedang diterapkan. */
+    fun isRouteApplied(settings: ProxySettings): Boolean = route(settings) == route(active)
+
     fun apply(settings: ProxySettings, onApplied: () -> Unit = {}) {
         active = settings
         if (!isSupported()) {
@@ -36,9 +50,10 @@ object ProxyManager {
         // ke main thread karena onApplied menyentuh WebView.
         val onMain = Runnable { mainHandler.post { onApplied() } }
         val controller = ProxyController.getInstance()
-        if (settings.enabled && settings.host.isNotBlank() && settings.port in 1..65535) {
+        val effective = route(settings)
+        if (effective.isNotEmpty()) {
             val config = ProxyConfig.Builder()
-                .addProxyRule("${settings.host}:${settings.port}")
+                .addProxyRule(effective)
                 .build()
             controller.setProxyOverride(config, executor, onMain)
         } else {
