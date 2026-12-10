@@ -65,6 +65,10 @@ class MainActivity : FragmentActivity() {
         private set
     var pool by mutableStateOf(listOf<ProxyPoolEntry>())
         private set
+    var webshareApiKey by mutableStateOf("")
+        private set
+    var usOnly by mutableStateOf(true)
+        private set
     /** Akun baru yang dialog proxy manualnya harus langsung dibuka di layar sesi. */
     var pendingProxySetup by mutableStateOf<String?>(null)
         private set
@@ -102,6 +106,8 @@ class MainActivity : FragmentActivity() {
         accounts = store.load()
         proxies = store.loadProxies(accounts)
         pool = store.loadPool()
+        webshareApiKey = store.webshareApiKey
+        usOnly = store.usOnly
         lockEnabled = store.lockEnabled
         locked = lockEnabled
         applySecureFlag()
@@ -371,6 +377,29 @@ class MainActivity : FragmentActivity() {
         return settings
     }
 
+    fun saveWebshareApiKey(key: String) {
+        webshareApiKey = key.trim()
+        store.webshareApiKey = key
+    }
+
+    fun setUsOnly(value: Boolean) {
+        usOnly = value
+        store.usOnly = value
+    }
+
+    /** Ganti isi kolam (hasil ambil otomatis Webshare / hasil tes kecepatan). */
+    fun replacePool(entries: List<ProxyPoolEntry>) {
+        pool = entries
+        store.savePool(entries)
+    }
+
+    /** Pasang proxy kolam tertentu (mis. yang tercepat) ke satu akun. */
+    fun assignSpecificProxy(accountId: String, entry: ProxyPoolEntry) {
+        saveProxy(accountId, entry.toSettings())
+        val name = accounts.firstOrNull { it.id == accountId }?.name ?: "akun"
+        toast("Proxy ${entry.host}:${entry.port} dipasang ke $name")
+    }
+
     /**
      * Terapkan proxy akun [accountId]. WebView akun itu hanya dimuat ulang
      * kalau jalur efektifnya (aktif + host + port) benar-benar berubah dari
@@ -446,7 +475,7 @@ class MainActivity : FragmentActivity() {
         pickerOpen = true
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Buka Ruang Akun Proxy")
+                .setTitle("Buka MusClone")
                 .setAllowedAuthenticators(AUTHENTICATORS)
                 .build(),
         )
