@@ -1,11 +1,10 @@
 package com.ruangakun.app.ui
 
-import android.os.Build
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
@@ -13,23 +12,27 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -39,26 +42,60 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ruangakun.app.MainActivity
 import com.ruangakun.app.data.Account
+import com.ruangakun.app.data.ProxyPoolEntry
 import com.ruangakun.app.data.ProxySettings
+import com.ruangakun.app.web.ProxyTools
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// Palet MusClone: navy ikon (#152655) + aksen teal-cyan.
+private val NavyDeep = Color(0xFF0B1430)
+private val Navy = Color(0xFF152655)
+private val NavyCard = Color(0xFF1C2F5E)
+private val Teal = Color(0xFF14D8B8)
+private val Cyan = Color(0xFF22C7F2)
+private val Ink = Color(0xFFEAF2FF)
+private val InkDim = Color(0xFFA9BCDD)
+
+private val BgGradient = Brush.verticalGradient(listOf(Navy, NavyDeep))
+private val AccentGradient = Brush.horizontalGradient(listOf(Teal, Cyan))
 
 @Composable
 private fun AppTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val context = LocalContext.current
-    val colors = when {
-        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = colors, content = content)
+    val colors = darkColorScheme(
+        primary = Teal,
+        onPrimary = Color(0xFF04241D),
+        secondary = Cyan,
+        onSecondary = Color(0xFF03222E),
+        background = NavyDeep,
+        onBackground = Ink,
+        surface = Navy,
+        onSurface = Ink,
+        surfaceVariant = NavyCard,
+        onSurfaceVariant = InkDim,
+        outline = Color(0xFF33508C),
+        outlineVariant = Color(0xFF27406F),
+    )
+    MaterialTheme(
+        colorScheme = colors,
+        shapes = Shapes(
+            extraSmall = RoundedCornerShape(10.dp),
+            small = RoundedCornerShape(14.dp),
+            medium = RoundedCornerShape(20.dp),
+            large = RoundedCornerShape(26.dp),
+            extraLarge = RoundedCornerShape(32.dp),
+        ),
+        content = content,
+    )
 }
 
 @Composable
 fun AppRoot(app: MainActivity) = AppTheme {
-    Surface(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().background(BgGradient)) {
         val current = app.accounts.firstOrNull { it.id == app.currentId }
         when {
-            app.locked -> Message("Aplikasi terkunci", "Buka kunci", app::unlock)
+            app.locked -> Message("MusClone terkunci", "Buka kunci", app::unlock)
             app.sessions == null -> Message(
                 "WebView di HP ini belum mendukung banyak profil. Perbarui \"Android System WebView\" dan Chrome dari Play Store, lalu buka lagi.",
             )
@@ -75,24 +112,51 @@ private fun Message(text: String, button: String? = null, onClick: () -> Unit = 
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-        if (button != null) Button(onClick, Modifier.padding(top = 24.dp)) { Text(button) }
+        Card(
+            shape = RoundedCornerShape(28.dp),
+            colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.85f)),
+            elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
+        ) {
+            Column(
+                Modifier.padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(text, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
+                if (button != null) {
+                    Button(onClick, Modifier.padding(top = 24.dp)) { Text(button) }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun Avatar(name: String) {
-    val palette = listOf(0xFF6750A4, 0xFF00695C, 0xFFB3261E, 0xFF1565C0, 0xFF8D5000)
+private fun Avatar(name: String, size: Int = 52) {
+    val palettes = listOf(
+        listOf(Color(0xFF14D8B8), Color(0xFF0E7C86)),
+        listOf(Color(0xFF22C7F2), Color(0xFF2563EB)),
+        listOf(Color(0xFFF472B6), Color(0xFF9333EA)),
+        listOf(Color(0xFFF59E0B), Color(0xFFEA580C)),
+        listOf(Color(0xFFA3E635), Color(0xFF059669)),
+        listOf(Color(0xFF818CF8), Color(0xFF4F46E5)),
+    )
+    val colors = palettes[Math.floorMod(name.hashCode(), palettes.size)]
     Box(
-        Modifier.size(44.dp).clip(CircleShape)
-            .background(Color(palette[Math.floorMod(name.hashCode(), palette.size)])),
+        Modifier.size(size.dp).shadow(6.dp, CircleShape).clip(CircleShape)
+            .background(Brush.linearGradient(colors))
+            .border(2.dp, Color.White.copy(alpha = 0.35f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+        Text(
+            name.take(1).uppercase(),
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleLarge,
+        )
     }
 }
 
-/** Tombol proxy milik satu akun; menyala (warna utama) kalau proxy akun itu aktif. */
+/** Tombol proxy milik satu akun; menyala (teal) kalau proxy akun itu aktif. */
 @Composable
 private fun ProxyButton(app: MainActivity, account: Account, onClick: () -> Unit) {
     val enabled = app.proxyFor(account.id).enabled
@@ -104,17 +168,55 @@ private fun ProxyButton(app: MainActivity, account: Account, onClick: () -> Unit
             } else {
                 "Atur proxy ${account.name}"
             },
-            tint = if (enabled) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (enabled) Teal else InkDim,
         )
+    }
+}
+
+@Composable
+private fun ProxyChip(app: MainActivity, account: Account) {
+    val settings = app.proxyFor(account.id)
+    val active = settings.enabled && settings.host.isNotBlank()
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (active) Teal.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.07f),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (active) Teal.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.16f),
+        ),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                Modifier.size(7.dp).clip(CircleShape)
+                    .background(if (active) Teal else InkDim.copy(alpha = 0.6f)),
+            )
+            Text(
+                if (active) "Proxy aktif · ${settings.host}:${settings.port}" else "Tanpa proxy",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (active) Teal else InkDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
 @Composable
 private fun SharedBanner(app: MainActivity) {
     if (app.sharedFiles.isEmpty()) return
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(
+        color = NavyCard,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text("${app.sharedFiles.size} file siap. Buka akun, lalu ketuk tombol lampiran.", Modifier.weight(1f))
             TextButton(app::clearShared) { Text("Batal") }
         }
@@ -125,74 +227,91 @@ private fun SharedBanner(app: MainActivity) {
 @Composable
 private fun HomeScreen(app: MainActivity) {
     var adding by rememberSaveable { mutableStateOf(false) }
-    // Nama akun baru yang sudah dikonfirmasi, menunggu pilihan proxy.
     var pendingName by rememberSaveable { mutableStateOf<String?>(null) }
     var pasteForNew by rememberSaveable { mutableStateOf(false) }
     var proxyTarget by remember { mutableStateOf<Account?>(null) }
     var renaming by remember { mutableStateOf<Account?>(null) }
     var deleting by remember { mutableStateOf<Account?>(null) }
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    var showPool by rememberSaveable { mutableStateOf(false) }
+
+    if (showPool) {
+        PoolScreen(app) { showPool = false }
+        return
+    }
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        containerColor = Color.Transparent,
         topBar = {
-            LargeTopAppBar(
-                title = { Text("Ruang Akun Proxy") },
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                title = {
+                    Column {
+                        Text(
+                            "MusClone",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Text(
+                            "Satu Muse, banyak klon akun",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                    }
+                },
                 actions = {
                     IconToggleButton(checked = app.lockEnabled, onCheckedChange = { app.toggleLock() }) {
                         Icon(
                             Icons.Filled.Lock,
                             contentDescription = if (app.lockEnabled) "Matikan kunci aplikasi" else "Aktifkan kunci aplikasi",
+                            tint = if (app.lockEnabled) Teal else InkDim,
                         )
                     }
                 },
-                scrollBehavior = scroll,
             )
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                text = { Text("Tambah akun") },
+                text = { Text("Tambah akun", fontWeight = FontWeight.Bold) },
                 icon = { Icon(Icons.Filled.Add, null) },
                 onClick = { adding = true },
+                containerColor = Teal,
+                contentColor = Color(0xFF04241D),
+                shape = RoundedCornerShape(20.dp),
             )
         },
     ) { padding ->
         Column(Modifier.padding(padding)) {
             SharedBanner(app)
-            if (app.accounts.isEmpty()) {
-                Message("Belum ada akun. Ketuk \"Tambah akun\" untuk mulai.")
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(app.accounts, key = { it.id }) { account ->
-                        var menu by remember { mutableStateOf(false) }
-                        val supporting: (@Composable () -> Unit)? =
-                            if (app.proxyFor(account.id).enabled) {
-                                { Text("Proxy aktif") }
-                            } else {
-                                null
-                            }
-                        ElevatedCard(onClick = { app.open(account.id) }) {
-                            ListItem(
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                leadingContent = { Avatar(account.name) },
-                                headlineContent = { Text(account.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                supportingContent = supporting,
-                                trailingContent = {
-                                    Box {
-                                        IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Opsi akun") }
-                                        DropdownMenu(menu, { menu = false }) {
-                                            DropdownMenuItem({ Text("Ubah nama") }, { menu = false; renaming = account })
-                                            DropdownMenuItem({ Text("Setel proxy") }, { menu = false; proxyTarget = account })
-                                            DropdownMenuItem({ Text("Hapus") }, { menu = false; deleting = account })
-                                        }
-                                    }
-                                },
+            LazyColumn(
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 110.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                item { HeroCard(app) { showPool = true } }
+                if (app.accounts.isEmpty()) {
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(26.dp),
+                            colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.8f)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                        ) {
+                            Text(
+                                "Belum ada klon akun. Ketuk \"Tambah akun\" untuk membuat klon pertamamu.",
+                                Modifier.padding(24.dp),
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center,
                             )
                         }
                     }
+                }
+                items(app.accounts, key = { it.id }) { account ->
+                    AccountCard(
+                        app = app,
+                        account = account,
+                        onOpen = { app.open(account.id) },
+                        onRename = { renaming = account },
+                        onProxy = { proxyTarget = account },
+                        onDelete = { deleting = account },
+                    )
                 }
             }
         }
@@ -206,7 +325,6 @@ private fun HomeScreen(app: MainActivity) {
             app.open(account.id)
         }
         if (pasteForNew) {
-            // Otomatis dipilih tapi kolam kosong: minta daftar proxy dulu.
             PastePoolDialog(
                 app,
                 onDismiss = {
@@ -224,8 +342,6 @@ private fun HomeScreen(app: MainActivity) {
         } else {
             ProxyChoiceDialog(
                 poolSize = app.pool.size,
-                // Batal = pembuatan akun dibatalkan, supaya tidak ada akun
-                // yang diam-diam jalan tanpa proxy.
                 onDismiss = {
                     pendingName = null
                     app.notify("Pembuatan akun dibatalkan")
@@ -275,6 +391,425 @@ private fun HomeScreen(app: MainActivity) {
 }
 
 @Composable
+private fun HeroCard(app: MainActivity, onPool: () -> Unit) {
+    val activeProxies = app.accounts.count { app.proxyFor(it.id).enabled }
+    Box(
+        Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF123B6D), Color(0xFF0B5E63))))
+            .border(1.dp, Teal.copy(alpha = 0.45f), RoundedCornerShape(28.dp))
+            .clickable { onPool() }
+            .padding(20.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Public, null, tint = Teal, modifier = Modifier.size(30.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Kolam Proxy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Ambil otomatis dari Webshare, filter US, tes kecepatan",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkDim,
+                    )
+                }
+                Text("Buka ›", color = Teal, fontWeight = FontWeight.Bold)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatChip("${app.accounts.size} akun")
+                StatChip("${app.pool.size} proxy di kolam")
+                StatChip("$activeProxies proxy aktif")
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatChip(text: String) {
+    Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.10f)) {
+        Text(
+            text,
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = Ink,
+        )
+    }
+}
+
+@Composable
+private fun AccountCard(
+    app: MainActivity,
+    account: Account,
+    onOpen: () -> Unit,
+    onRename: () -> Unit,
+    onProxy: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    val proxyActive = app.proxyFor(account.id).enabled
+    Card(
+        onClick = onOpen,
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.88f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (proxyActive) AccentGradient else Brush.horizontalGradient(
+                listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.05f)),
+            ),
+        ),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 16.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Avatar(account.name)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text(
+                    account.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                ProxyChip(app, account)
+            }
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Opsi akun", tint = InkDim) }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Ubah nama") }, { menu = false; onRename() })
+                    DropdownMenuItem({ Text("Setel proxy") }, { menu = false; onProxy() })
+                    DropdownMenuItem({ Text("Hapus") }, { menu = false; onDelete() })
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var apiKey by remember(app.webshareApiKey) { mutableStateOf(app.webshareApiKey) }
+    var fetching by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf(false) }
+    var pasteText by remember { mutableStateOf("") }
+    var installTarget by remember { mutableStateOf<ProxyPoolEntry?>(null) }
+
+    BackHandler { onBack() }
+
+    val sorted = remember(app.pool) {
+        app.pool.sortedWith(
+            compareBy<ProxyPoolEntry> { entry ->
+                val ms = entry.speedMs
+                when {
+                    ms == null -> 1
+                    ms < 0 -> 2
+                    else -> 0
+                }
+            }.thenBy { it.speedMs ?: Long.MAX_VALUE },
+        )
+    }
+    val fastest = sorted.firstOrNull { (it.speedMs ?: -1) >= 0 }
+
+    Scaffold(
+        containerColor = Color.Transparent,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                navigationIcon = {
+                    IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") }
+                },
+                title = {
+                    Column {
+                        Text("Kolam Proxy", fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            "${app.pool.size} proxy · tersimpan hanya di HP ini",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            Modifier.padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.9f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Teal.copy(alpha = 0.4f)),
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.CloudDownload, null, tint = Teal)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "Ambil otomatis dari Webshare",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        OutlinedTextField(
+                            apiKey, { apiKey = it },
+                            label = { Text("API key Webshare") },
+                            placeholder = { Text("Tempel dari dashboard Webshare → API Keys") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Proxy US saja", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Kolam otomatis hanya mengambil proxy Amerika Serikat",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkDim,
+                                )
+                            }
+                            Switch(app.usOnly, { app.setUsOnly(it) })
+                        }
+                        Button(
+                            enabled = !fetching && apiKey.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            onClick = {
+                                app.saveWebshareApiKey(apiKey)
+                                fetching = true
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching { ProxyTools.fetchWebsharePool(apiKey, app.usOnly) }
+                                    }
+                                    fetching = false
+                                    result.onSuccess { entries ->
+                                        if (entries.isEmpty()) {
+                                            app.notify(
+                                                if (app.usOnly) {
+                                                    "Tidak ada proxy US yang valid di akun Webshare-mu."
+                                                } else {
+                                                    "Tidak ada proxy valid di akun Webshare-mu."
+                                                },
+                                            )
+                                        } else {
+                                            app.replacePool(entries)
+                                            app.notify("${entries.size} proxy masuk kolam. Tinggal tes kecepatan!")
+                                        }
+                                    }.onFailure { error ->
+                                        app.notify(error.message ?: "Gagal mengambil proxy dari Webshare.")
+                                    }
+                                }
+                            },
+                        ) {
+                            if (fetching) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text("Mengambil…")
+                            } else {
+                                Icon(Icons.Filled.CloudDownload, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Ambil dari Webshare", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text(
+                            "API key hanya tersimpan di HP ini dan hanya dikirim ke Webshare.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                    }
+                }
+            }
+            item {
+                Button(
+                    enabled = !testing && app.pool.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Color(0xFF03222E)),
+                    onClick = {
+                        testing = true
+                        scope.launch {
+                            val tested = withContext(Dispatchers.IO) { ProxyTools.testPoolSpeed(app.pool) }
+                            app.replacePool(tested)
+                            testing = false
+                            val best = tested.filter { (it.speedMs ?: -1) >= 0 }.minByOrNull { it.speedMs ?: Long.MAX_VALUE }
+                            app.notify(
+                                if (best != null) {
+                                    "Tes selesai. Tercepat: ${best.host}:${best.port} (${best.speedMs} ms)"
+                                } else {
+                                    "Tes selesai, tapi tidak ada proxy yang menjawab."
+                                },
+                            )
+                        }
+                    },
+                ) {
+                    if (testing) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Mengetes ${app.pool.size} proxy…")
+                    } else {
+                        Icon(Icons.Filled.Bolt, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Tes kecepatan kolam", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            if (sorted.isEmpty()) {
+                item {
+                    Text(
+                        "Kolam masih kosong. Ambil otomatis dari Webshare di atas, atau tempel daftar proxy manual di bawah.",
+                        color = InkDim,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    )
+                }
+            }
+            items(sorted, key = { "${it.host}:${it.port}:${it.username}" }) { entry ->
+                PoolEntryCard(
+                    entry = entry,
+                    isFastest = fastest != null && entry.host == fastest.host && entry.port == fastest.port,
+                    onInstall = { installTarget = entry },
+                )
+            }
+            item {
+                Card(
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.75f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Tempel manual", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        OutlinedTextField(
+                            pasteText, { pasteText = it },
+                            label = { Text("Daftar proxy (satu per baris)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 3, maxLines = 6,
+                        )
+                        Text(
+                            "Format: host:port:username:password, host:port, atau username:password@host:port. Menyimpan mengganti isi kolam.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                        OutlinedButton(
+                            { if (app.savePoolFromText(pasteText) > 0) pasteText = "" },
+                            enabled = pasteText.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                        ) { Text("Simpan kolam") }
+                    }
+                }
+            }
+        }
+    }
+
+    installTarget?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { installTarget = null },
+            title = { Text("Pasang proxy ke akun mana?") },
+            text = {
+                if (app.accounts.isEmpty()) {
+                    Text("Belum ada akun. Buat akun dulu dari layar utama.")
+                } else {
+                    Column {
+                        Text(
+                            "${entry.host}:${entry.port}" +
+                                if (entry.countryCode.isNotBlank()) " · ${entry.countryCode}" else "",
+                            color = InkDim,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        app.accounts.forEach { account ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        installTarget = null
+                                        app.assignSpecificProxy(account.id, entry)
+                                    }
+                                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Avatar(account.name, size = 40)
+                                Spacer(Modifier.width(12.dp))
+                                Text(account.name, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton({ installTarget = null }) { Text("Batal") } },
+        )
+    }
+}
+
+@Composable
+private fun PoolEntryCard(entry: ProxyPoolEntry, isFastest: Boolean, onInstall: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isFastest) Color(0xFF0E3A3A) else NavyCard.copy(alpha = 0.88f),
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isFastest) 14.dp else 8.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            if (isFastest) 2.dp else 1.dp,
+            if (isFastest) AccentGradient else Brush.horizontalGradient(
+                listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.04f)),
+            ),
+        ),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "${entry.host}:${entry.port}",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (entry.countryCode.isNotBlank()) {
+                        Surface(shape = RoundedCornerShape(50), color = Cyan.copy(alpha = 0.18f)) {
+                            Text(
+                                entry.countryCode,
+                                Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Cyan,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val ms = entry.speedMs
+                    when {
+                        isFastest -> {
+                            Icon(Icons.Filled.Star, null, tint = Color(0xFFFFC94D), modifier = Modifier.size(18.dp))
+                            Text(
+                                "Tercepat · ${entry.speedMs} ms",
+                                color = Color(0xFFFFC94D),
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                        ms == null -> Text("Belum dites", color = InkDim, style = MaterialTheme.typography.bodyMedium)
+                        ms < 0 -> Text("Tidak menjawab", color = Color(0xFFF28B82), style = MaterialTheme.typography.bodyMedium)
+                        else -> Text("$ms ms", color = Teal, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            Button(onClick = onInstall, shape = RoundedCornerShape(16.dp)) { Text("Pasang") }
+        }
+    }
+}
+
+@Composable
 private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
@@ -308,12 +843,13 @@ private fun ProxyChoiceDialog(
                             "yang belum dipakai akun lain."
                     } else {
                         "Kolam proxy masih kosong. Pilihan otomatis akan meminta daftar proxy " +
-                            "dulu, lalu memasang satu ke akun ini."
+                            "dulu, lalu memasang satu ke akun ini. Atau ambil otomatis dari " +
+                            "Webshare lewat kartu Kolam Proxy di layar utama."
                     },
                 )
-                Button(onAuto, Modifier.fillMaxWidth()) { Text("Otomatis dari kolam") }
-                OutlinedButton(onManual, Modifier.fillMaxWidth()) { Text("Setting sendiri") }
-                OutlinedButton(onNone, Modifier.fillMaxWidth()) { Text("Tanpa proxy") }
+                Button(onAuto, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("Otomatis dari kolam") }
+                OutlinedButton(onManual, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("Setting sendiri") }
+                OutlinedButton(onNone, Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) { Text("Tanpa proxy") }
             }
         },
         confirmButton = {},
@@ -324,7 +860,6 @@ private fun ProxyChoiceDialog(
 /** Minta daftar proxy saat kolam kosong; setelah tersimpan, akun baru langsung dipasangi satu. */
 @Composable
 private fun PastePoolDialog(app: MainActivity, onDismiss: () -> Unit, onSaved: () -> Unit) {
-    // remember biasa (bukan saveable) supaya daftar proxy tidak nyangkut di field.
     var text by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -344,6 +879,7 @@ private fun PastePoolDialog(app: MainActivity, onDismiss: () -> Unit, onSaved: (
                 Text(
                     "Format: host:port:username:password, host:port, atau username:password@host:port.",
                     style = MaterialTheme.typography.bodySmall,
+                    color = InkDim,
                 )
             }
         },
@@ -365,7 +901,6 @@ private fun ProxyDialog(
     onSave: (ProxySettings) -> Unit,
 ) {
     val initial = app.proxyFor(account.id)
-    // Kunci state ke `initial` supaya dialog akun lain tidak mewarisi isian akun sebelumnya.
     var enabled by rememberSaveable(initial) { mutableStateOf(initial.enabled) }
     var host by rememberSaveable(initial) { mutableStateOf(initial.host) }
     var port by rememberSaveable(initial) { mutableStateOf(if (initial.port > 0) initial.port.toString() else "") }
@@ -408,12 +943,16 @@ private fun ProxyDialog(
                     "Proxy ini hanya untuk akun ini, dan dipakai saat akun ini yang dibuka. " +
                         "Kredensial hanya tersimpan di HP ini, tidak dikirim ke mana-mana.",
                     style = MaterialTheme.typography.bodySmall,
+                    color = InkDim,
                 )
                 HorizontalDivider()
                 Text("Kolam proxy", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Isi kolam: ${app.pool.size} proxy. Menyimpan daftar baru mengganti isi kolam yang lama.",
+                    "Isi kolam: ${app.pool.size} proxy. Ambil otomatis dari Webshare dan tes " +
+                        "kecepatan ada di kartu Kolam Proxy layar utama. Menyimpan daftar baru " +
+                        "di sini mengganti isi kolam yang lama.",
                     style = MaterialTheme.typography.bodySmall,
+                    color = InkDim,
                 )
                 OutlinedTextField(
                     poolText, { poolText = it },
@@ -424,12 +963,13 @@ private fun ProxyDialog(
                 OutlinedButton(
                     { if (app.savePoolFromText(poolText) > 0) poolText = "" },
                     enabled = poolText.isNotBlank(),
+                    shape = RoundedCornerShape(16.dp),
                 ) { Text("Simpan kolam") }
                 Button(
                     {
                         val assigned = app.assignPoolProxy(account.id)
                         if (assigned == null) {
-                            app.notify("Kolam masih kosong — tempel daftar proxy dulu di atas, lalu ketuk Simpan kolam.")
+                            app.notify("Kolam masih kosong — ambil dari Webshare lewat kartu Kolam Proxy, atau tempel daftar di atas.")
                         } else {
                             enabled = true
                             host = assigned.host
@@ -439,6 +979,7 @@ private fun ProxyDialog(
                         }
                     },
                     Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
                 ) { Text("Pakai satu dari kolam untuk akun ini") }
             }
         },
@@ -459,7 +1000,6 @@ private fun SessionScreen(app: MainActivity, account: Account) {
     var switching by remember { mutableStateOf(false) }
     var proxyTarget by remember { mutableStateOf<Account?>(null) }
 
-    // Akun baru pilihan "Setting sendiri": dialog proxy manualnya langsung dibuka.
     LaunchedEffect(account.id) {
         if (app.pendingProxySetup == account.id) {
             app.clearPendingProxySetup()
@@ -470,14 +1010,27 @@ private fun SessionScreen(app: MainActivity, account: Account) {
     BackHandler { if (!sessions.goBack()) app.open(null) }
 
     Scaffold(
+        containerColor = NavyDeep,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Navy),
                 navigationIcon = {
                     IconButton({ app.open(null) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Daftar akun") }
                 },
                 title = {
-                    Row(Modifier.clickable { switching = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(account.name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        Modifier.clickable { switching = true }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(account.name, size = 36)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            account.name,
+                            Modifier.weight(1f, fill = false),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.Bold,
+                        )
                         Icon(Icons.Filled.ArrowDropDown, "Ganti akun")
                     }
                 },
@@ -501,20 +1054,56 @@ private fun SessionScreen(app: MainActivity, account: Account) {
     }
 
     if (switching) {
-        ModalBottomSheet({ switching = false }) {
-            LazyColumn(Modifier.navigationBarsPadding()) {
-                items(app.accounts, key = { it.id }) { item ->
-                    ListItem(
-                        modifier = Modifier.clickable { switching = false; app.open(item.id) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = { Avatar(item.name) },
-                        headlineContent = { Text(item.name) },
-                        trailingContent = if (item.id == account.id) {
-                            { Text("Aktif") }
-                        } else {
-                            null
-                        },
+        ModalBottomSheet({ switching = false }, containerColor = Navy) {
+            LazyColumn(
+                Modifier.navigationBarsPadding(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item {
+                    Text(
+                        "Ganti klon akun",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(vertical = 8.dp),
                     )
+                }
+                items(app.accounts, key = { it.id }) { item ->
+                    Card(
+                        onClick = { switching = false; app.open(item.id) },
+                        shape = RoundedCornerShape(22.dp),
+                        colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.9f)),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (item.id == account.id) AccentGradient else Brush.horizontalGradient(
+                                listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.04f)),
+                            ),
+                        ),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(item.name, size = 44)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(item.name, fontWeight = FontWeight.Bold)
+                                ProxyChip(app, item)
+                            }
+                            if (item.id == account.id) {
+                                Surface(shape = RoundedCornerShape(50), color = Teal.copy(alpha = 0.2f)) {
+                                    Text(
+                                        "Aktif",
+                                        Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        color = Teal,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
