@@ -9,7 +9,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -20,16 +20,16 @@ jobs:
         with:
           gradle-version: 8.11.1
       - name: Build debug APK
-        if: env.KEYSTORE_BASE64 == ''
+        if: env.KEYSTORE_PASSWORD == ''
         run: gradle assembleDebug
       - name: Build release APK (kunci tetap)
-        if: env.KEYSTORE_BASE64 != ''
+        if: env.KEYSTORE_PASSWORD != ''
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/app.keystore"
+          base64 -d ci/keystore.enc.b64 > "$RUNNER_TEMP/keystore.enc"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in "$RUNNER_TEMP/keystore.enc" -out "$RUNNER_TEMP/app.keystore" -pass "pass:$KEYSTORE_PASSWORD"
           KEYSTORE_FILE="$RUNNER_TEMP/app.keystore" gradle assembleRelease
       - uses: actions/upload-artifact@v4
         with:
