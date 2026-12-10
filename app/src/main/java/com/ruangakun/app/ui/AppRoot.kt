@@ -573,7 +573,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                                     color = InkDim,
                                 )
                             }
-                            Switch(app.usOnly, { app.setUsOnly(it) })
+                            Switch(app.usOnly, { app.updateUsOnly(it) })
                         }
                         Button(
                             enabled = !fetching && apiKey.isNotBlank(),
