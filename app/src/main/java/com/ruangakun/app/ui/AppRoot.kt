@@ -6,6 +6,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -90,6 +92,24 @@ private fun Avatar(name: String) {
     }
 }
 
+/** Tombol proxy milik satu akun; menyala (warna utama) kalau proxy akun itu aktif. */
+@Composable
+private fun ProxyButton(app: MainActivity, account: Account, onClick: () -> Unit) {
+    val enabled = app.proxyFor(account.id).enabled
+    IconButton(onClick) {
+        Icon(
+            Icons.Filled.Public,
+            contentDescription = if (enabled) {
+                "Proxy ${account.name} aktif — ketuk untuk mengatur"
+            } else {
+                "Atur proxy ${account.name}"
+            },
+            tint = if (enabled) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
 @Composable
 private fun SharedBanner(app: MainActivity) {
     if (app.sharedFiles.isEmpty()) return
@@ -105,7 +125,10 @@ private fun SharedBanner(app: MainActivity) {
 @Composable
 private fun HomeScreen(app: MainActivity) {
     var adding by rememberSaveable { mutableStateOf(false) }
-    var showProxy by rememberSaveable { mutableStateOf(false) }
+    // Nama akun baru yang sudah dikonfirmasi, menunggu pilihan proxy.
+    var pendingName by rememberSaveable { mutableStateOf<String?>(null) }
+    var pasteForNew by rememberSaveable { mutableStateOf(false) }
+    var proxyTarget by remember { mutableStateOf<Account?>(null) }
     var renaming by remember { mutableStateOf<Account?>(null) }
     var deleting by remember { mutableStateOf<Account?>(null) }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -116,14 +139,6 @@ private fun HomeScreen(app: MainActivity) {
             LargeTopAppBar(
                 title = { Text("Ruang Akun Proxy") },
                 actions = {
-                    IconButton({ showProxy = true }) {
-                        Icon(
-                            Icons.Filled.Public,
-                            contentDescription = if (app.proxy.enabled) "Proxy aktif — ketuk untuk mengatur" else "Atur proxy",
-                            tint = if (app.proxy.enabled) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                     IconToggleButton(checked = app.lockEnabled, onCheckedChange = { app.toggleLock() }) {
                         Icon(
                             Icons.Filled.Lock,
@@ -153,16 +168,24 @@ private fun HomeScreen(app: MainActivity) {
                 ) {
                     items(app.accounts, key = { it.id }) { account ->
                         var menu by remember { mutableStateOf(false) }
+                        val supporting: (@Composable () -> Unit)? =
+                            if (app.proxyFor(account.id).enabled) {
+                                { Text("Proxy aktif") }
+                            } else {
+                                null
+                            }
                         ElevatedCard(onClick = { app.open(account.id) }) {
                             ListItem(
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 leadingContent = { Avatar(account.name) },
                                 headlineContent = { Text(account.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                supportingContent = supporting,
                                 trailingContent = {
                                     Box {
                                         IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Opsi akun") }
                                         DropdownMenu(menu, { menu = false }) {
                                             DropdownMenuItem({ Text("Ubah nama") }, { menu = false; renaming = account })
+                                            DropdownMenuItem({ Text("Setel proxy") }, { menu = false; proxyTarget = account })
                                             DropdownMenuItem({ Text("Hapus") }, { menu = false; deleting = account })
                                         }
                                     }
@@ -175,11 +198,63 @@ private fun HomeScreen(app: MainActivity) {
         }
     }
 
-    if (adding) NameDialog("Tambah akun", "", { adding = false }) { adding = false; app.addAccount(it) }
-    if (showProxy) {
-        ProxyDialog(app.proxy, { showProxy = false }) {
-            showProxy = false
-            app.saveProxy(it)
+    if (adding) NameDialog("Tambah akun", "", { adding = false }) { adding = false; pendingName = it }
+    pendingName?.let { name ->
+        fun createAndOpen(withPoolProxy: Boolean) {
+            val account = app.createAccount(name)
+            if (withPoolProxy) app.assignPoolProxy(account.id)
+            app.open(account.id)
+        }
+        if (pasteForNew) {
+            // Otomatis dipilih tapi kolam kosong: minta daftar proxy dulu.
+            PastePoolDialog(
+                app,
+                onDismiss = {
+                    pasteForNew = false
+                    pendingName = null
+                    createAndOpen(withPoolProxy = false)
+                    app.notify("Akun dibuat tanpa proxy. Bisa disetel nanti lewat menu titik tiga.")
+                },
+                onSaved = {
+                    pasteForNew = false
+                    pendingName = null
+                    createAndOpen(withPoolProxy = true)
+                },
+            )
+        } else {
+            ProxyChoiceDialog(
+                poolSize = app.pool.size,
+                // Batal = pembuatan akun dibatalkan, supaya tidak ada akun
+                // yang diam-diam jalan tanpa proxy.
+                onDismiss = {
+                    pendingName = null
+                    app.notify("Pembuatan akun dibatalkan")
+                },
+                onAuto = {
+                    if (app.pool.isEmpty()) {
+                        pasteForNew = true
+                    } else {
+                        pendingName = null
+                        createAndOpen(withPoolProxy = true)
+                    }
+                },
+                onManual = {
+                    pendingName = null
+                    val account = app.createAccount(name)
+                    app.requestProxySetup(account.id)
+                    app.open(account.id)
+                },
+                onNone = {
+                    pendingName = null
+                    createAndOpen(withPoolProxy = false)
+                },
+            )
+        }
+    }
+    proxyTarget?.let { account ->
+        ProxyDialog(app, account, { proxyTarget = null }) {
+            proxyTarget = null
+            app.saveProxy(account.id, it)
         }
     }
     renaming?.let { account ->
@@ -213,20 +288,100 @@ private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, on
     )
 }
 
+/** Pilihan proxy saat membuat akun baru: otomatis dari kolam, setting sendiri, atau tanpa proxy. */
 @Composable
-private fun ProxyDialog(initial: ProxySettings, onDismiss: () -> Unit, onSave: (ProxySettings) -> Unit) {
-    var enabled by rememberSaveable { mutableStateOf(initial.enabled) }
-    var host by rememberSaveable { mutableStateOf(initial.host) }
-    var port by rememberSaveable { mutableStateOf(if (initial.port > 0) initial.port.toString() else "") }
-    var username by rememberSaveable { mutableStateOf(initial.username) }
-    var password by rememberSaveable { mutableStateOf(initial.password) }
+private fun ProxyChoiceDialog(
+    poolSize: Int,
+    onDismiss: () -> Unit,
+    onAuto: () -> Unit,
+    onManual: () -> Unit,
+    onNone: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pakai proxy untuk akun ini?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (poolSize > 0) {
+                        "Kolam proxy berisi $poolSize proxy. Pilihan otomatis memasang proxy " +
+                            "yang belum dipakai akun lain."
+                    } else {
+                        "Kolam proxy masih kosong. Pilihan otomatis akan meminta daftar proxy " +
+                            "dulu, lalu memasang satu ke akun ini."
+                    },
+                )
+                Button(onAuto, Modifier.fillMaxWidth()) { Text("Otomatis dari kolam") }
+                OutlinedButton(onManual, Modifier.fillMaxWidth()) { Text("Setting sendiri") }
+                OutlinedButton(onNone, Modifier.fillMaxWidth()) { Text("Tanpa proxy") }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onDismiss) { Text("Batal") } },
+    )
+}
+
+/** Minta daftar proxy saat kolam kosong; setelah tersimpan, akun baru langsung dipasangi satu. */
+@Composable
+private fun PastePoolDialog(app: MainActivity, onDismiss: () -> Unit, onSaved: () -> Unit) {
+    // remember biasa (bukan saveable) supaya daftar proxy tidak nyangkut di field.
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Kolam proxy kosong") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Tempel daftar proxy kamu (misalnya dari Webshare), satu per baris. " +
+                        "Setelah tersimpan, satu proxy langsung dipasang ke akun baru ini.",
+                )
+                OutlinedTextField(
+                    text, { text = it },
+                    label = { Text("Tempel daftar proxy (satu per baris)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 4, maxLines = 8,
+                )
+                Text(
+                    "Format: host:port:username:password, host:port, atau username:password@host:port.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                { if (app.savePoolFromText(text) > 0) onSaved() },
+                enabled = text.isNotBlank(),
+            ) { Text("Simpan kolam") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Batal") } },
+    )
+}
+
+@Composable
+private fun ProxyDialog(
+    app: MainActivity,
+    account: Account,
+    onDismiss: () -> Unit,
+    onSave: (ProxySettings) -> Unit,
+) {
+    val initial = app.proxyFor(account.id)
+    // Kunci state ke `initial` supaya dialog akun lain tidak mewarisi isian akun sebelumnya.
+    var enabled by rememberSaveable(initial) { mutableStateOf(initial.enabled) }
+    var host by rememberSaveable(initial) { mutableStateOf(initial.host) }
+    var port by rememberSaveable(initial) { mutableStateOf(if (initial.port > 0) initial.port.toString() else "") }
+    var username by rememberSaveable(initial) { mutableStateOf(initial.username) }
+    var password by rememberSaveable(initial) { mutableStateOf(initial.password) }
+    var poolText by remember(account.id) { mutableStateOf("") }
     val portNumber = port.toIntOrNull() ?: 0
     val valid = !enabled || (host.isNotBlank() && portNumber in 1..65535)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Proxy") },
+        title = { Text("Proxy — ${account.name}") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Aktif", Modifier.weight(1f))
                     Switch(enabled, { enabled = it })
@@ -250,9 +405,41 @@ private fun ProxyDialog(initial: ProxySettings, onDismiss: () -> Unit, onSave: (
                     visualTransformation = PasswordVisualTransformation(),
                 )
                 Text(
-                    "Satu proxy untuk semua akun. Kredensial hanya tersimpan di HP ini, tidak dikirim ke mana-mana.",
+                    "Proxy ini hanya untuk akun ini, dan dipakai saat akun ini yang dibuka. " +
+                        "Kredensial hanya tersimpan di HP ini, tidak dikirim ke mana-mana.",
                     style = MaterialTheme.typography.bodySmall,
                 )
+                HorizontalDivider()
+                Text("Kolam proxy", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "Isi kolam: ${app.pool.size} proxy. Menyimpan daftar baru mengganti isi kolam yang lama.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(
+                    poolText, { poolText = it },
+                    label = { Text("Tempel daftar proxy (satu per baris)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3, maxLines = 6,
+                )
+                OutlinedButton(
+                    { if (app.savePoolFromText(poolText) > 0) poolText = "" },
+                    enabled = poolText.isNotBlank(),
+                ) { Text("Simpan kolam") }
+                Button(
+                    {
+                        val assigned = app.assignPoolProxy(account.id)
+                        if (assigned == null) {
+                            app.notify("Kolam masih kosong — tempel daftar proxy dulu di atas, lalu ketuk Simpan kolam.")
+                        } else {
+                            enabled = true
+                            host = assigned.host
+                            port = assigned.port.toString()
+                            username = assigned.username
+                            password = assigned.password
+                        }
+                    },
+                    Modifier.fillMaxWidth(),
+                ) { Text("Pakai satu dari kolam untuk akun ini") }
             }
         },
         confirmButton = {
@@ -270,6 +457,15 @@ private fun ProxyDialog(initial: ProxySettings, onDismiss: () -> Unit, onSave: (
 private fun SessionScreen(app: MainActivity, account: Account) {
     val sessions = app.sessions ?: return
     var switching by remember { mutableStateOf(false) }
+    var proxyTarget by remember { mutableStateOf<Account?>(null) }
+
+    // Akun baru pilihan "Setting sendiri": dialog proxy manualnya langsung dibuka.
+    LaunchedEffect(account.id) {
+        if (app.pendingProxySetup == account.id) {
+            app.clearPendingProxySetup()
+            proxyTarget = account
+        }
+    }
 
     BackHandler { if (!sessions.goBack()) app.open(null) }
 
@@ -285,7 +481,10 @@ private fun SessionScreen(app: MainActivity, account: Account) {
                         Icon(Icons.Filled.ArrowDropDown, "Ganti akun")
                     }
                 },
-                actions = { IconButton(sessions::reload) { Icon(Icons.Filled.Refresh, "Muat ulang") } },
+                actions = {
+                    ProxyButton(app, account) { proxyTarget = account }
+                    IconButton(sessions::reload) { Icon(Icons.Filled.Refresh, "Muat ulang") }
+                },
             )
         },
     ) { padding ->
@@ -304,16 +503,27 @@ private fun SessionScreen(app: MainActivity, account: Account) {
     if (switching) {
         ModalBottomSheet({ switching = false }) {
             LazyColumn(Modifier.navigationBarsPadding()) {
-                items(app.accounts, key = { it.id }) {
+                items(app.accounts, key = { it.id }) { item ->
                     ListItem(
-                        modifier = Modifier.clickable { switching = false; app.open(it.id) },
+                        modifier = Modifier.clickable { switching = false; app.open(item.id) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = { Avatar(it.name) },
-                        headlineContent = { Text(it.name) },
-                        trailingContent = { if (it.id == account.id) Text("Aktif") },
+                        leadingContent = { Avatar(item.name) },
+                        headlineContent = { Text(item.name) },
+                        trailingContent = if (item.id == account.id) {
+                            { Text("Aktif") }
+                        } else {
+                            null
+                        },
                     )
                 }
             }
+        }
+    }
+
+    proxyTarget?.let { target ->
+        ProxyDialog(app, target, { proxyTarget = null }) {
+            proxyTarget = null
+            app.saveProxy(target.id, it)
         }
     }
 }
