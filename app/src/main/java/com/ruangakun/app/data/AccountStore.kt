@@ -31,6 +31,10 @@ data class ProxyPoolEntry(
     val port: Int,
     val username: String = "",
     val password: String = "",
+    /** Kode negara dari Webshare (mis. "US"); kosong untuk entri tempel manual. */
+    val countryCode: String = "",
+    /** Hasil tes kecepatan terakhir (ms); null = belum dites, -1 = gagal/timeout. */
+    val speedMs: Long? = null,
 ) {
     fun toSettings() = ProxySettings(enabled = true, host = host, port = port, username = username, password = password)
 }
@@ -159,6 +163,8 @@ class AccountStore(context: Context) {
                     port = it.optInt("port", 0),
                     username = it.optString("username"),
                     password = it.optString("password"),
+                    countryCode = it.optString("country"),
+                    speedMs = if (it.has("speed")) it.optLong("speed") else null,
                 )
             }
             .filter { it.host.isNotBlank() && it.port in 1..65535 }
@@ -172,7 +178,9 @@ class AccountStore(context: Context) {
                     .put("host", entry.host)
                     .put("port", entry.port)
                     .put("username", entry.username)
-                    .put("password", entry.password),
+                    .put("password", entry.password)
+                    .put("country", entry.countryCode)
+                    .apply { entry.speedMs?.let { put("speed", it) } },
             )
         }
         prefs.edit().putString(KEY_POOL, array.toString()).apply()
@@ -223,6 +231,16 @@ class AccountStore(context: Context) {
         prefs.edit().putString(KEY_PROXIES, root.toString()).apply()
     }
 
+    /** API key Webshare milik pengguna; hanya tersimpan di HP ini. */
+    var webshareApiKey: String
+        get() = prefs.getString(KEY_WEBSHARE_KEY, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_WEBSHARE_KEY, value.trim()).apply()
+
+    /** Kolam otomatis hanya mengambil proxy US. Default aktif. */
+    var usOnly: Boolean
+        get() = prefs.getBoolean(KEY_US_ONLY, true)
+        set(value) = prefs.edit().putBoolean(KEY_US_ONLY, value).apply()
+
     /** Profil yang menunggu dihapus saat aplikasi dibuka berikutnya. */
     var pendingDeletion: Set<String>
         get() = prefs.getStringSet(KEY_DELETE, emptySet()).orEmpty().toSet()
@@ -234,6 +252,8 @@ class AccountStore(context: Context) {
         const val KEY_DELETE = "pending_deletion"
         const val KEY_PROXIES = "proxies"
         const val KEY_POOL = "proxy_pool"
+        const val KEY_WEBSHARE_KEY = "webshare_api_key"
+        const val KEY_US_ONLY = "us_only"
 
         // Kunci proxy global v0.3, hanya dibaca untuk migrasi.
         const val KEY_PROXY_ENABLED = "proxy_enabled"
