@@ -382,7 +382,7 @@ class MainActivity : FragmentActivity() {
         store.webshareApiKey = key
     }
 
-    fun setUsOnly(value: Boolean) {
+    fun updateUsOnly(value: Boolean) {
         usOnly = value
         store.usOnly = value
     }
