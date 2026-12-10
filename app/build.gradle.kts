@@ -12,11 +12,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "online.gmblh.ruangakun"
+        applicationId = "muse.kagebunshin"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.4"
+        versionCode = 4
+        versionName = "1.0"
     }
 
     signingConfigs {
@@ -58,4 +58,5 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.webkit:webkit:1.12.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }
