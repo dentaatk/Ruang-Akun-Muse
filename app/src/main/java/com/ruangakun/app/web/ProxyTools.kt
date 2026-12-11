@@ -77,6 +77,37 @@ object ProxyTools {
         return result.distinctBy { "${it.host}:${it.port}:${it.username}" }
     }
 
+    /** Hasil ambil gabungan: entri kolam + pesan kegagalan per API key. */
+    data class WebshareFetchResult(
+        val entries: List<ProxyPoolEntry>,
+        /** Pesan gagal per key, mis. "API key #2: ...". Tidak memuat nilai key. */
+        val failures: List<String>,
+    )
+
+    /**
+     * Ambil kolam dari SEMUA API key tersimpan lalu gabung dan dedupe
+     * berdasarkan host:port. Satu key gagal tidak menggagalkan key lain;
+     * kegagalannya dicatat di [WebshareFetchResult.failures].
+     */
+    fun fetchWebsharePoolFromKeys(apiKeys: List<String>, usOnly: Boolean): WebshareFetchResult {
+        val keys = apiKeys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        require(keys.isNotEmpty()) { "Belum ada API key Webshare. Tambahkan dulu ya." }
+        val merged = mutableListOf<ProxyPoolEntry>()
+        val failures = mutableListOf<String>()
+        keys.forEachIndexed { index, key ->
+            runCatching { fetchWebsharePool(key, usOnly) }
+                .onSuccess { merged += it }
+                .onFailure { error ->
+                    failures += "API key #${index + 1}: " +
+                        (error.message ?: "gagal mengambil proxy dari Webshare.")
+                }
+        }
+        return WebshareFetchResult(
+            entries = merged.distinctBy { "${it.host}:${it.port}" },
+            failures = failures,
+        )
+    }
+
     /**
      * Tes kecepatan semua proxy kolam secara paralel (maks 6 bersamaan).
      * Yang diukur: waktu konek ke proxy + CONNECT ke api.ipify.org:443
