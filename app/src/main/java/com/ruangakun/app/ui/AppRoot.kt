@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Public
@@ -487,11 +488,16 @@ private fun AccountCard(
     }
 }
 
+/** Tampilan API key ter-masking: hanya 4 karakter terakhir yang terlihat. */
+private fun maskedApiKey(key: String): String =
+    if (key.length <= 4) "••••" else "••••••" + key.takeLast(4)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var apiKey by remember(app.webshareApiKey) { mutableStateOf(app.webshareApiKey) }
+    var showAddKey by remember { mutableStateOf(false) }
+    var newKeyText by remember { mutableStateOf("") }
     var fetching by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
@@ -556,14 +562,52 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                                 fontWeight = FontWeight.Bold,
                             )
                         }
-                        OutlinedTextField(
-                            apiKey, { apiKey = it },
-                            label = { Text("API key Webshare") },
-                            placeholder = { Text("Tempel dari dashboard Webshare → API Keys") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
+                        if (app.webshareApiKeys.isEmpty()) {
+                            Text(
+                                "Belum ada API key. Tambahkan dulu dari dashboard Webshare → API Keys. Boleh banyak, mis. dari beberapa akun Webshare.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkDim,
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                app.webshareApiKeys.forEachIndexed { index, key ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(Navy.copy(alpha = 0.65f))
+                                            .border(1.dp, Teal.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                                            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                "API key #${index + 1}",
+                                                fontWeight = FontWeight.SemiBold,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                            )
+                                            Text(
+                                                maskedApiKey(key),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = InkDim,
+                                            )
+                                        }
+                                        IconButton({ app.removeWebshareApiKey(key) }) {
+                                            Icon(Icons.Filled.Delete, "Hapus API key #${index + 1}", tint = InkDim)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            { newKeyText = ""; showAddKey = true },
                             modifier = Modifier.fillMaxWidth(),
-                        )
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Icon(Icons.Filled.Add, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Tambah API key")
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Proxy US saja", fontWeight = FontWeight.SemiBold)
@@ -576,29 +620,38 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                             Switch(app.usOnly, { app.updateUsOnly(it) })
                         }
                         Button(
-                            enabled = !fetching && apiKey.isNotBlank(),
+                            enabled = !fetching && app.webshareApiKeys.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth().height(52.dp),
                             shape = RoundedCornerShape(18.dp),
                             onClick = {
-                                app.saveWebshareApiKey(apiKey)
                                 fetching = true
                                 scope.launch {
                                     val result = withContext(Dispatchers.IO) {
-                                        runCatching { ProxyTools.fetchWebsharePool(apiKey, app.usOnly) }
+                                        runCatching {
+                                            ProxyTools.fetchWebsharePoolFromKeys(app.webshareApiKeys, app.usOnly)
+                                        }
                                     }
                                     fetching = false
-                                    result.onSuccess { entries ->
-                                        if (entries.isEmpty()) {
+                                    result.onSuccess { fetch ->
+                                        val failureNote = if (fetch.failures.isEmpty()) {
+                                            ""
+                                        } else {
+                                            "\n" + fetch.failures.joinToString("\n")
+                                        }
+                                        if (fetch.entries.isEmpty()) {
                                             app.notify(
-                                                if (app.usOnly) {
-                                                    "Tidak ada proxy US yang valid di akun Webshare-mu."
+                                                (if (app.usOnly) {
+                                                    "Tidak ada proxy US yang valid dari API key-mu."
                                                 } else {
-                                                    "Tidak ada proxy valid di akun Webshare-mu."
-                                                },
+                                                    "Tidak ada proxy valid dari API key-mu."
+                                                }) + failureNote,
                                             )
                                         } else {
-                                            app.replacePool(entries)
-                                            app.notify("${entries.size} proxy masuk kolam. Tinggal tes kecepatan!")
+                                            app.replacePool(fetch.entries)
+                                            app.notify(
+                                                "${fetch.entries.size} proxy masuk kolam dari ${app.webshareApiKeys.size} API key. Tinggal tes kecepatan!" +
+                                                    failureNote,
+                                            )
                                         }
                                     }.onFailure { error ->
                                         app.notify(error.message ?: "Gagal mengambil proxy dari Webshare.")
@@ -704,6 +757,48 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (showAddKey) {
+        AlertDialog(
+            onDismissRequest = { showAddKey = false },
+            title = { Text("Tambah API key Webshare") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Tempel API key dari dashboard Webshare → API Keys. Boleh tambah banyak, mis. dari beberapa akun Webshare.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkDim,
+                    )
+                    OutlinedTextField(
+                        newKeyText, { newKeyText = it },
+                        label = { Text("API key Webshare") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newKeyText.isNotBlank(),
+                    onClick = {
+                        val clean = newKeyText.trim()
+                        if (clean in app.webshareApiKeys) {
+                            app.notify("API key itu sudah ada di daftar.")
+                        } else {
+                            app.addWebshareApiKey(clean)
+                            app.notify("API key ditambahkan. Total ${app.webshareApiKeys.size} API key.")
+                        }
+                        newKeyText = ""
+                        showAddKey = false
+                    },
+                ) { Text("Tambah") }
+            },
+            dismissButton = {
+                TextButton({ showAddKey = false }) { Text("Batal") }
+            },
+        )
     }
 
     installTarget?.let { entry ->
