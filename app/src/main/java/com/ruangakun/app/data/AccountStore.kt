@@ -231,10 +231,48 @@ class AccountStore(context: Context) {
         prefs.edit().putString(KEY_PROXIES, root.toString()).apply()
     }
 
-    /** API key Webshare milik pengguna; hanya tersimpan di HP ini. */
-    var webshareApiKey: String
-        get() = prefs.getString(KEY_WEBSHARE_KEY, "").orEmpty()
-        set(value) = prefs.edit().putString(KEY_WEBSHARE_KEY, value.trim()).apply()
+    /**
+     * Daftar API key Webshare milik pengguna (bisa banyak, mis. dari
+     * beberapa akun Webshare); hanya tersimpan di HP ini.
+     * Migrasi sekali jalan dari v1.0: key tunggal lama otomatis jadi
+     * entri pertama daftar.
+     */
+    fun loadWebshareApiKeys(): List<String> {
+        val raw = prefs.getString(KEY_WEBSHARE_KEYS, null)
+        if (raw != null) {
+            val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+            return List(array.length()) { i -> array.optString(i).trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        }
+        val legacy = prefs.getString(KEY_WEBSHARE_KEY, "").orEmpty().trim()
+        val migrated = if (legacy.isEmpty()) emptyList() else listOf(legacy)
+        writeWebshareApiKeys(migrated)
+        return migrated
+    }
+
+    /** Tambah satu API key (duplikat/kosong diabaikan). Mengembalikan daftar terbaru. */
+    fun addWebshareApiKey(key: String): List<String> {
+        val clean = key.trim()
+        val current = loadWebshareApiKeys()
+        if (clean.isEmpty() || clean in current) return current
+        val next = current + clean
+        writeWebshareApiKeys(next)
+        return next
+    }
+
+    /** Hapus satu API key. Mengembalikan daftar terbaru. */
+    fun removeWebshareApiKey(key: String): List<String> {
+        val next = loadWebshareApiKeys() - key
+        writeWebshareApiKeys(next)
+        return next
+    }
+
+    private fun writeWebshareApiKeys(keys: List<String>) {
+        val array = JSONArray()
+        keys.forEach { array.put(it) }
+        prefs.edit().putString(KEY_WEBSHARE_KEYS, array.toString()).apply()
+    }
 
     /** Kolam otomatis hanya mengambil proxy US. Default aktif. */
     var usOnly: Boolean
@@ -252,6 +290,8 @@ class AccountStore(context: Context) {
         const val KEY_DELETE = "pending_deletion"
         const val KEY_PROXIES = "proxies"
         const val KEY_POOL = "proxy_pool"
+        const val KEY_WEBSHARE_KEYS = "webshare_api_keys"
+        // Kunci API key tunggal v1.0, hanya dibaca untuk migrasi.
         const val KEY_WEBSHARE_KEY = "webshare_api_key"
         const val KEY_US_ONLY = "us_only"
 
