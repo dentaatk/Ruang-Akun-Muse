@@ -65,7 +65,7 @@ class MainActivity : FragmentActivity() {
         private set
     var pool by mutableStateOf(listOf<ProxyPoolEntry>())
         private set
-    var webshareApiKey by mutableStateOf("")
+    var webshareApiKeys by mutableStateOf(listOf<String>())
         private set
     var usOnly by mutableStateOf(true)
         private set
@@ -106,7 +106,7 @@ class MainActivity : FragmentActivity() {
         accounts = store.load()
         proxies = store.loadProxies(accounts)
         pool = store.loadPool()
-        webshareApiKey = store.webshareApiKey
+        webshareApiKeys = store.loadWebshareApiKeys()
         usOnly = store.usOnly
         lockEnabled = store.lockEnabled
         locked = lockEnabled
@@ -377,9 +377,12 @@ class MainActivity : FragmentActivity() {
         return settings
     }
 
-    fun saveWebshareApiKey(key: String) {
-        webshareApiKey = key.trim()
-        store.webshareApiKey = key
+    fun addWebshareApiKey(key: String) {
+        webshareApiKeys = store.addWebshareApiKey(key)
+    }
+
+    fun removeWebshareApiKey(key: String) {
+        webshareApiKeys = store.removeWebshareApiKey(key)
     }
 
     fun updateUsOnly(value: Boolean) {
