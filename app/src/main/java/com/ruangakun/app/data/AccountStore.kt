@@ -12,9 +12,13 @@ data class Account(
     val note: String = "",
     val color: Int = 0,
     val favorite: Boolean = false,
+    // Usage otomatis dari sesi Muse akun ini (bukan input manual).
     val plan: String = "",
     val limitPercent: Int = -1,
     val resetText: String = "",
+    val extraPercent: Int = -1,
+    val extraText: String = "",
+    val usageUpdatedAt: Long = 0L,
 )
 
 /**
@@ -111,10 +115,18 @@ class AccountStore(context: Context) {
         val array = JSONArray(prefs.getString(KEY_LIST, "[]"))
         return List(array.length()) { i ->
             val o = array.getJSONObject(i)
+            // Nilai plan/limit/reset lama (input manual) diabaikan:
+            // hanya dipakai kalau ada cap waktu baca otomatis.
+            val usageAt = o.optLong("usageAt", 0L)
             Account(
                 o.getString("id"), o.getString("name"),
                 o.optString("note"), o.optInt("color", 0), o.optBoolean("fav", false),
-                o.optString("plan"), o.optInt("limit", -1), o.optString("reset"),
+                if (usageAt > 0) o.optString("plan") else "",
+                if (usageAt > 0) o.optInt("limit", -1) else -1,
+                if (usageAt > 0) o.optString("reset") else "",
+                if (usageAt > 0) o.optInt("extraPct", -1) else -1,
+                if (usageAt > 0) o.optString("extra") else "",
+                usageAt,
             )
         }
     }
@@ -125,7 +137,9 @@ class AccountStore(context: Context) {
             array.put(
                 JSONObject().put("id", it.id).put("name", it.name)
                     .put("note", it.note).put("color", it.color).put("fav", it.favorite)
-                    .put("plan", it.plan).put("limit", it.limitPercent).put("reset", it.resetText),
+                    .put("plan", it.plan).put("limit", it.limitPercent).put("reset", it.resetText)
+                    .put("extraPct", it.extraPercent).put("extra", it.extraText)
+                    .put("usageAt", it.usageUpdatedAt),
             )
         }
         prefs.edit().putString(KEY_LIST, array.toString()).apply()
@@ -325,7 +339,9 @@ class AccountStore(context: Context) {
         accounts.forEach {
             arr.put(JSONObject().put("id", it.id).put("name", it.name)
                 .put("note", it.note).put("color", it.color).put("fav", it.favorite)
-                .put("plan", it.plan).put("limit", it.limitPercent).put("reset", it.resetText))
+                .put("plan", it.plan).put("limit", it.limitPercent).put("reset", it.resetText)
+                .put("extraPct", it.extraPercent).put("extra", it.extraText)
+                .put("usageAt", it.usageUpdatedAt))
         }
         root.put("accounts", arr)
         root.put("proxies", JSONObject(prefs.getString(KEY_PROXIES, "{}") ?: "{}"))
@@ -342,9 +358,14 @@ class AccountStore(context: Context) {
         val arr = root.optJSONArray("accounts") ?: return null
         val accounts = List(arr.length()) { i ->
             val o = arr.optJSONObject(i) ?: return null
+            val usageAt = o.optLong("usageAt", 0L)
             Account(o.optString("id"), o.optString("name"), o.optString("note"),
-                o.optInt("color", 0), o.optBoolean("fav", false), o.optString("plan"),
-                o.optInt("limit", -1), o.optString("reset"))
+                o.optInt("color", 0), o.optBoolean("fav", false),
+                if (usageAt > 0) o.optString("plan") else "",
+                if (usageAt > 0) o.optInt("limit", -1) else -1,
+                if (usageAt > 0) o.optString("reset") else "",
+                if (usageAt > 0) o.optInt("extraPct", -1) else -1,
+                if (usageAt > 0) o.optString("extra") else "", usageAt)
         }.filter { it.id.isNotBlank() && it.name.isNotBlank() }
         save(accounts)
         prefs.edit()

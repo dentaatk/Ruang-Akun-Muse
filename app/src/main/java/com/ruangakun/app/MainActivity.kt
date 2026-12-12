@@ -9,6 +9,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.WindowManager
@@ -71,6 +73,8 @@ class MainActivity : FragmentActivity() {
         private set
     var proxyHealth by mutableStateOf(mapOf<String, Boolean>())
         private set
+    var usageRefreshing by mutableStateOf(setOf<String>())
+        private set
     var pinLocked by mutableStateOf(false)
         private set
     val hasPin get() = store.hasPin
@@ -120,7 +124,7 @@ class MainActivity : FragmentActivity() {
         Notifications.createChannel(this)
 
         if (SessionManager.isSupported()) {
-            sessions = SessionManager(this, ::onReplyDone, ::chooseFile).also { manager ->
+            sessions = SessionManager(this, ::onReplyDone, ::onUsageResult, ::chooseFile).also { manager ->
                 store.pendingDeletion = store.pendingDeletion.filterNot(manager::deleteProfile).toSet()
             }
         }
@@ -197,7 +201,79 @@ class MainActivity : FragmentActivity() {
             ShortcutManagerCompat.reportShortcutUsed(this, it)
             // Proxy mengikuti akun aktif.
             applyAccountProxy(it)
+            // Limit basi (>1 jam) dibaca ulang otomatis dari sesi akun ini.
+            val account = accounts.firstOrNull { a -> a.id == it }
+            if (account != null &&
+                System.currentTimeMillis() - account.usageUpdatedAt > 3_600_000L
+            ) {
+                Handler(Looper.getMainLooper()).postDelayed({
+                    if (currentId == it) refreshUsage(it)
+                }, 3_000)
+            }
         }
+    }
+
+    // --- Limit otomatis dari sesi Muse tiap akun ---
+
+    private val usageQueue = ArrayDeque<String>()
+    private var usageBusy: String? = null
+    private val usageHandler = Handler(Looper.getMainLooper())
+    private var usageTimeout: Runnable? = null
+
+    /** Refresh limit satu akun (antre; proxy akun itu diterapkan dulu). */
+    fun refreshUsage(id: String) {
+        if (id == usageBusy || id in usageQueue) return
+        usageQueue.add(id)
+        usageRefreshing = usageRefreshing + id
+        pumpUsage()
+    }
+
+    fun refreshAllUsage() = accounts.forEach { refreshUsage(it.id) }
+
+    private fun pumpUsage() {
+        if (usageBusy != null) return
+        val id = usageQueue.removeFirstOrNull()
+        if (id == null) {
+            // Selesai semua: kembalikan proxy akun yang sedang dibuka.
+            currentId?.let { applyAccountProxy(it) }
+            return
+        }
+        if (accounts.none { it.id == id } || sessions == null) {
+            usageRefreshing = usageRefreshing - id
+            pumpUsage()
+            return
+        }
+        usageBusy = id
+        // ProxyController per proses: pakai proxy akun yang dibaca.
+        ProxyManager.apply(proxyFor(id)) {
+            if (usageBusy == id) sessions?.fetchUsage(id)
+        }
+        val timeout = Runnable { onUsageResult(id, org.json.JSONObject().put("ok", false)) }
+        usageTimeout = timeout
+        usageHandler.postDelayed(timeout, 45_000)
+    }
+
+    private fun onUsageResult(id: String, result: org.json.JSONObject) {
+        if (usageBusy != id) return
+        usageTimeout?.let { usageHandler.removeCallbacks(it) }
+        usageTimeout = null
+        usageBusy = null
+        usageRefreshing = usageRefreshing - id
+        if (result.optBoolean("ok")) {
+            update(accounts.map { account ->
+                if (account.id != id) account else account.copy(
+                    plan = result.optString("plan"),
+                    limitPercent = result.optInt("percent", -1),
+                    resetText = result.optString("reset"),
+                    extraPercent = result.optInt("extraPct", -1),
+                    extraText = result.optString("extra"),
+                    usageUpdatedAt = System.currentTimeMillis(),
+                )
+            })
+        } else if (usageQueue.isEmpty()) {
+            toast("Limit belum terbaca. Buka akunnya, pastikan sudah login, lalu refresh lagi.")
+        }
+        pumpUsage()
     }
 
     /** Buat akun tanpa membukanya; pemanggil yang menentukan proxy + membuka sesi. */
@@ -222,6 +298,8 @@ class MainActivity : FragmentActivity() {
         if (currentId == id) currentId = null
         proxies = proxies - id
         proxyHealth = proxyHealth - id
+        usageRefreshing = usageRefreshing - id
+        usageQueue.remove(id)
         store.deleteProxy(id)
         update(accounts.filterNot { it.id == id })
         Notifications.cancel(this, id)
