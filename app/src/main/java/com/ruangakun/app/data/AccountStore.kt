@@ -46,7 +46,7 @@ data class ProxyPoolEntry(
     val password: String = "",
     /** Kode negara (mis. "US", "SG"); dari Webshare atau parameter -cc-XX- di username. */
     val countryCode: String = "",
-    /** "webshare" atau "manual" (impor tempel, mis. WaroengProxy). */
+    /** "webshare", "manual" (impor tempel), atau "api:<nama sumber>". */
     val source: String = "manual",
     /** Hasil tes kecepatan terakhir (ms); null = belum dites, -1 = gagal/timeout. */
     val speedMs: Long? = null,
@@ -73,6 +73,20 @@ fun parseProxyPool(text: String): List<ProxyPoolEntry> {
 }
 
 /** Negara dari parameter username WaroengProxy: -cc-SG- = Singapura. */
+/**
+ * Sumber proxy via API milik pengguna (provider apa pun): nama bebas,
+ * URL API (boleh mengandung {key}), API key, dan cara auth header:
+ * "bearer", "x-api-key", atau "none" (key hanya di URL).
+ * Hanya tersimpan di HP ini; key tidak ditampilkan penuh di UI.
+ */
+data class ApiProxySource(
+    val id: String,
+    val name: String,
+    val url: String,
+    val apiKey: String = "",
+    val auth: String = "bearer",
+)
+
 fun countryFromUsername(username: String): String =
     Regex("""(?:^|-)cc-([A-Za-z]{2})(?:-|$)""").find(username)?.groupValues?.get(1)?.uppercase() ?: ""
 
@@ -324,6 +338,47 @@ class AccountStore(context: Context) {
         prefs.edit().putString(KEY_WEBSHARE_KEYS, array.toString()).apply()
     }
 
+    /** Sumber API proxy umum milik pengguna; hanya di HP ini. */
+    fun loadApiSources(): List<ApiProxySource> {
+        val raw = prefs.getString(KEY_API_SOURCES, null) ?: return emptyList()
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return List(array.length()) { i -> array.optJSONObject(i) }
+            .filterNotNull()
+            .map {
+                ApiProxySource(
+                    id = it.optString("id").ifBlank { "src-" + UUID.randomUUID() },
+                    name = it.optString("name"),
+                    url = it.optString("url"),
+                    apiKey = it.optString("key"),
+                    auth = it.optString("auth", "bearer"),
+                )
+            }
+            .filter { it.name.isNotBlank() && it.url.isNotBlank() }
+    }
+
+    fun addApiSource(name: String, url: String, apiKey: String, auth: String): List<ApiProxySource> {
+        val next = loadApiSources() + ApiProxySource(
+            "src-" + UUID.randomUUID(), name.trim(), url.trim(), apiKey.trim(), auth,
+        )
+        writeApiSources(next)
+        return next
+    }
+
+    fun removeApiSource(id: String): List<ApiProxySource> {
+        val next = loadApiSources().filterNot { it.id == id }
+        writeApiSources(next)
+        return next
+    }
+
+    private fun writeApiSources(sources: List<ApiProxySource>) {
+        val array = JSONArray()
+        sources.forEach {
+            array.put(JSONObject().put("id", it.id).put("name", it.name)
+                .put("url", it.url).put("key", it.apiKey).put("auth", it.auth))
+        }
+        prefs.edit().putString(KEY_API_SOURCES, array.toString()).apply()
+    }
+
     /** Kolam otomatis hanya mengambil proxy US. Default aktif. */
     var usOnly: Boolean
         get() = prefs.getBoolean(KEY_US_ONLY, true)
@@ -365,6 +420,12 @@ class AccountStore(context: Context) {
         root.put("pool", JSONArray(prefs.getString(KEY_POOL, "[]") ?: "[]"))
         val keys = JSONArray(); loadWebshareApiKeys().forEach { keys.put(it) }
         root.put("webshareKeys", keys).put("usOnly", usOnly)
+        val srcs = JSONArray()
+        loadApiSources().forEach {
+            srcs.put(JSONObject().put("id", it.id).put("name", it.name)
+                .put("url", it.url).put("key", it.apiKey).put("auth", it.auth))
+        }
+        root.put("apiSources", srcs)
         return root.toString(2)
     }
 
@@ -395,6 +456,15 @@ class AccountStore(context: Context) {
             if (keys == null) emptyList()
             else List(keys.length()) { keys.optString(it) }.filter { it.isNotBlank() },
         )
+        val srcs = root.optJSONArray("apiSources")
+        writeApiSources(
+            if (srcs == null) emptyList()
+            else List(srcs.length()) { i -> srcs.optJSONObject(i) }.filterNotNull().map {
+                ApiProxySource(it.optString("id").ifBlank { "src-" + UUID.randomUUID() },
+                    it.optString("name"), it.optString("url"),
+                    it.optString("key"), it.optString("auth", "bearer"))
+            }.filter { it.name.isNotBlank() && it.url.isNotBlank() },
+        )
         return accounts
     }
 
@@ -413,6 +483,7 @@ class AccountStore(context: Context) {
         // Kunci API key tunggal v1.0, hanya dibaca untuk migrasi.
         const val KEY_WEBSHARE_KEY = "webshare_api_key"
         const val KEY_US_ONLY = "us_only"
+        const val KEY_API_SOURCES = "api_proxy_sources"
         const val KEY_PIN_HASH = "pin_hash"
         const val KEY_PIN_SALT = "pin_salt"
 
