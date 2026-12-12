@@ -337,7 +337,7 @@ private fun HomeScreen(app: MainActivity) {
                                 val r = withContext(Dispatchers.IO) {
                                     ProxyTools.testAccountProxies(app.proxies)
                                 }
-                                app.setProxyHealth(r)
+                                app.updateProxyHealth(r)
                                 checking = false
                                 app.notify(
                                     if (r.isEmpty()) "Belum ada proxy aktif."
