@@ -35,7 +35,7 @@ data class ProxySettings(
 )
 
 /**
- * Satu entri kolam proxy: daftar proxy cadangan (mis. dari Webshare) yang
+ * Satu entri kolam proxy: daftar proxy cadangan yang
  * ditempel pengguna sendiri di aplikasi, lalu disebar ke akun-akun.
  * Kolam mulai kosong; tidak ada kredensial yang ditanam di kode.
  */
@@ -44,9 +44,9 @@ data class ProxyPoolEntry(
     val port: Int,
     val username: String = "",
     val password: String = "",
-    /** Kode negara (mis. "US", "SG"); dari Webshare atau parameter -cc-XX- di username. */
+    /** Kode negara (mis. "US", "SG"); dari provider atau parameter -cc-XX- di username. */
     val countryCode: String = "",
-    /** "webshare", "manual" (impor tempel), atau "api:<nama sumber>". */
+    /** "manual" (impor tempel) atau "api:<nama sumber>". */
     val source: String = "manual",
     /** Hasil tes kecepatan terakhir (ms); null = belum dites, -1 = gagal/timeout. */
     val speedMs: Long? = null,
@@ -295,48 +295,9 @@ class AccountStore(context: Context) {
         prefs.edit().putString(KEY_PROXIES, root.toString()).apply()
     }
 
-    /**
-     * Daftar API key Webshare milik pengguna (bisa banyak, mis. dari
-     * beberapa akun Webshare); hanya tersimpan di HP ini.
-     * Migrasi sekali jalan dari v1.0: key tunggal lama otomatis jadi
-     * entri pertama daftar.
-     */
-    fun loadWebshareApiKeys(): List<String> {
-        val raw = prefs.getString(KEY_WEBSHARE_KEYS, null)
-        if (raw != null) {
-            val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-            return List(array.length()) { i -> array.optString(i).trim() }
-                .filter { it.isNotEmpty() }
-                .distinct()
-        }
-        val legacy = prefs.getString(KEY_WEBSHARE_KEY, "").orEmpty().trim()
-        val migrated = if (legacy.isEmpty()) emptyList() else listOf(legacy)
-        writeWebshareApiKeys(migrated)
-        return migrated
-    }
 
-    /** Tambah satu API key (duplikat/kosong diabaikan). Mengembalikan daftar terbaru. */
-    fun addWebshareApiKey(key: String): List<String> {
-        val clean = key.trim()
-        val current = loadWebshareApiKeys()
-        if (clean.isEmpty() || clean in current) return current
-        val next = current + clean
-        writeWebshareApiKeys(next)
-        return next
-    }
 
-    /** Hapus satu API key. Mengembalikan daftar terbaru. */
-    fun removeWebshareApiKey(key: String): List<String> {
-        val next = loadWebshareApiKeys() - key
-        writeWebshareApiKeys(next)
-        return next
-    }
 
-    private fun writeWebshareApiKeys(keys: List<String>) {
-        val array = JSONArray()
-        keys.forEach { array.put(it) }
-        prefs.edit().putString(KEY_WEBSHARE_KEYS, array.toString()).apply()
-    }
 
     /** Sumber API proxy umum milik pengguna; hanya di HP ini. */
     fun loadApiSources(): List<ApiProxySource> {
@@ -379,10 +340,6 @@ class AccountStore(context: Context) {
         prefs.edit().putString(KEY_API_SOURCES, array.toString()).apply()
     }
 
-    /** Kolam otomatis hanya mengambil proxy US. Default aktif. */
-    var usOnly: Boolean
-        get() = prefs.getBoolean(KEY_US_ONLY, true)
-        set(value) = prefs.edit().putBoolean(KEY_US_ONLY, value).apply()
 
     // PIN aplikasi: hanya hash + salt yang disimpan.
     var pinHash: String
@@ -418,8 +375,6 @@ class AccountStore(context: Context) {
         root.put("accounts", arr)
         root.put("proxies", JSONObject(prefs.getString(KEY_PROXIES, "{}") ?: "{}"))
         root.put("pool", JSONArray(prefs.getString(KEY_POOL, "[]") ?: "[]"))
-        val keys = JSONArray(); loadWebshareApiKeys().forEach { keys.put(it) }
-        root.put("webshareKeys", keys).put("usOnly", usOnly)
         val srcs = JSONArray()
         loadApiSources().forEach {
             srcs.put(JSONObject().put("id", it.id).put("name", it.name)
@@ -449,13 +404,7 @@ class AccountStore(context: Context) {
         prefs.edit()
             .putString(KEY_PROXIES, (root.optJSONObject("proxies") ?: JSONObject()).toString())
             .putString(KEY_POOL, (root.optJSONArray("pool") ?: JSONArray()).toString())
-            .putBoolean(KEY_US_ONLY, root.optBoolean("usOnly", true))
             .apply()
-        val keys = root.optJSONArray("webshareKeys")
-        writeWebshareApiKeys(
-            if (keys == null) emptyList()
-            else List(keys.length()) { keys.optString(it) }.filter { it.isNotBlank() },
-        )
         val srcs = root.optJSONArray("apiSources")
         writeApiSources(
             if (srcs == null) emptyList()
@@ -479,10 +428,6 @@ class AccountStore(context: Context) {
         const val KEY_DELETE = "pending_deletion"
         const val KEY_PROXIES = "proxies"
         const val KEY_POOL = "proxy_pool"
-        const val KEY_WEBSHARE_KEYS = "webshare_api_keys"
-        // Kunci API key tunggal v1.0, hanya dibaca untuk migrasi.
-        const val KEY_WEBSHARE_KEY = "webshare_api_key"
-        const val KEY_US_ONLY = "us_only"
         const val KEY_API_SOURCES = "api_proxy_sources"
         const val KEY_PIN_HASH = "pin_hash"
         const val KEY_PIN_SALT = "pin_salt"
