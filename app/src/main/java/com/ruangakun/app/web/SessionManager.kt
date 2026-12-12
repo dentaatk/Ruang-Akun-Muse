@@ -8,9 +8,11 @@ import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.HttpAuthHandler
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -24,7 +26,7 @@ import org.json.JSONObject
 import java.util.concurrent.Executors
 
 private const val HOME_URL = "https://muse.ai"
-private const val MAX_LIVE = 5
+private const val MAX_LIVE = 2
 private val BRIDGE_ORIGINS = setOf("https://muse.ai", "https://*.muse.ai")
 private val IN_APP_DOMAINS = listOf("muse.ai", "meta.com", "facebook.com", "instagram.com")
 
@@ -43,6 +45,7 @@ class SessionManager(
     private val onReplyDone: (accountId: String) -> Unit,
     private val onUsage: (accountId: String, result: JSONObject) -> Unit,
     private val onChooseFile: (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean,
+    private val onWebPermission: (PermissionRequest) -> Unit,
 ) {
     val host = FrameLayout(activity)
 
@@ -51,21 +54,39 @@ class SessionManager(
     private val io = Executors.newSingleThreadExecutor()
     private var currentId: String? = null
     private val pendingUsage = mutableSetOf<String>()
+    private var fullscreenView: View? = null
+    private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
+
+    /** Tutup video layar penuh. True kalau memang sedang layar penuh. */
+    fun exitFullscreen(): Boolean {
+        val view = fullscreenView ?: return false
+        host.removeView(view)
+        fullscreenView = null
+        fullscreenCallback?.onCustomViewHidden()
+        fullscreenCallback = null
+        live[currentId]?.visibility = View.VISIBLE
+        return true
+    }
 
     fun show(id: String) {
-        val changed = currentId != id
         currentId = id
         val view = live[id] ?: create(id)
-        live.values.forEach { it.visibility = if (it === view) View.VISIBLE else View.INVISIBLE }
-        if (changed) {
-            view.alpha = 0f
-            view.animate().alpha(1f).setDuration(180).start()
-            view.requestFocus()
+        // Hanya akun aktif yang jalan; WebView latar dibekukan.
+        live.values.forEach {
+            if (it === view) {
+                it.visibility = View.VISIBLE
+                it.onResume()
+            } else {
+                it.visibility = View.INVISIBLE
+                it.onPause()
+            }
         }
+        view.requestFocus()
         trim()
     }
 
     fun goBack(): Boolean {
+        if (exitFullscreen()) return true
         val view = live[currentId ?: return false] ?: return false
         if (!view.canGoBack()) return false
         view.goBack()
@@ -146,8 +167,21 @@ class SessionManager(
         WebViewCompat.setProfile(view, id)
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
+        view.settings.databaseEnabled = true
+        // Wajib true supaya file content:// hasil pilihan galeri bisa
+        // dibaca halaman saat upload foto/video.
+        view.settings.allowContentAccess = true
         view.settings.allowFileAccess = false
-        view.settings.allowContentAccess = false
+        // Video/audio di halaman bisa diputar (termasuk autoplay pratinjau).
+        view.settings.mediaPlaybackRequiresUserGesture = false
+        view.settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        view.settings.loadsImagesAutomatically = true
+        view.settings.javaScriptCanOpenWindowsAutomatically = true
+        view.settings.setSupportZoom(true)
+        view.settings.builtInZoomControls = true
+        view.settings.displayZoomControls = false
+        view.settings.useWideViewPort = true
+        view.settings.loadWithOverviewMode = true
 
         WebViewCompat.addWebMessageListener(view, WebScripts.BRIDGE, BRIDGE_ORIGINS) { _, message, _, isMainFrame, _ ->
             if (isMainFrame) message.data?.let { onMessage(id, it) }
@@ -213,6 +247,35 @@ class SessionManager(
                 callback: ValueCallback<Array<Uri>>,
                 params: FileChooserParams,
             ) = onChooseFile(callback, params)
+
+            // Halaman minta kamera/mikrofon: teruskan ke izin Android.
+            override fun onPermissionRequest(request: PermissionRequest) = onWebPermission(request)
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                runCatching { request.deny() }
+            }
+
+            // Video layar penuh.
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                if (fullscreenView != null) {
+                    callback.onCustomViewHidden()
+                    return
+                }
+                fullscreenView = view
+                fullscreenCallback = callback
+                live[currentId]?.visibility = View.INVISIBLE
+                host.addView(
+                    view,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+
+            override fun onHideCustomView() {
+                exitFullscreen()
+            }
         }
         view.setDownloadListener { url, userAgent, disposition, mime, _ ->
             when {
@@ -246,7 +309,10 @@ class SessionManager(
                 busy.remove(id)
                 onReplyDone(id)
             }
-            "usage" -> onUsage(id, json)
+            "usage" -> {
+                if (id != currentId) live[id]?.onPause()
+                onUsage(id, json)
+            }
             "error" -> toast(json.optString("message", "Download gagal"))
             "file" -> {
                 val app = activity.applicationContext
