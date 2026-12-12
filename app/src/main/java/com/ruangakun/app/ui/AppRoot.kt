@@ -498,7 +498,7 @@ private fun HeroCard(app: MainActivity, onPool: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("Kolam Proxy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
-                        "Webshare + impor manual · tes cepat",
+                        "API semua provider + impor manual · tes cepat",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkDim,
                     )
@@ -635,6 +635,9 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
     var testing by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
     var installTarget by remember { mutableStateOf<ProxyPoolEntry?>(null) }
+    var showAddSource by remember { mutableStateOf(false) }
+    var fetchingSourceId by remember { mutableStateOf<String?>(null) }
+    var fetchingAll by remember { mutableStateOf(false) }
 
     BackHandler { onBack() }
 
@@ -690,7 +693,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                             Icon(Icons.Filled.CloudDownload, null, tint = Teal)
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                "Ambil otomatis dari Webshare",
+                                "Ambil otomatis via API",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -804,6 +807,152 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                         }
                         Text(
                             "API key hanya tersimpan di HP ini dan hanya dikirim ke Webshare.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                    }
+                }
+            }
+
+            item {
+                Card(
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.9f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Teal.copy(alpha = 0.4f)),
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Public, null, tint = Teal)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "Provider proxy lain (API key)",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text(
+                            "WaroengProxy: endpoint API-nya tidak dibuka publik, jadi pakai Generator di dashboard-nya lalu tempel hasilnya di Impor proxy bawah. Kalau dashboard provider-mu memberi URL API, tambahkan di sini — berlaku untuk provider apa pun.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                        if (app.apiSources.isEmpty()) {
+                            Text(
+                                "Belum ada sumber API lain.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkDim,
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                app.apiSources.forEach { source ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(Navy.copy(alpha = 0.65f))
+                                            .border(1.dp, Teal.copy(alpha = 0.25f), RoundedCornerShape(16.dp))
+                                            .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(source.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                if (source.apiKey.isBlank()) "Tanpa API key" else "Key " + maskedApiKey(source.apiKey),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = InkDim,
+                                            )
+                                        }
+                                        TextButton(
+                                            enabled = fetchingSourceId == null && !fetchingAll,
+                                            onClick = {
+                                                fetchingSourceId = source.id
+                                                scope.launch {
+                                                    val result = withContext(Dispatchers.IO) {
+                                                        runCatching { ProxyTools.fetchApiPool(source) }
+                                                    }
+                                                    fetchingSourceId = null
+                                                    result.onSuccess { entries ->
+                                                        val added = app.mergePoolEntries(entries)
+                                                        app.notify(
+                                                            if (added > 0) "$added proxy baru masuk kolam dari ${source.name}."
+                                                            else "Proxy dari ${source.name} sudah ada semua di kolam.",
+                                                        )
+                                                    }.onFailure { error ->
+                                                        app.notify(error.message ?: "Gagal mengambil dari ${source.name}.")
+                                                    }
+                                                }
+                                            },
+                                        ) {
+                                            Text(if (fetchingSourceId == source.id) "Mengambil…" else "Ambil")
+                                        }
+                                        IconButton({ app.removeApiSource(source.id) }) {
+                                            Icon(Icons.Filled.Delete, "Hapus sumber ${source.name}", tint = InkDim)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            { showAddSource = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                        ) {
+                            Icon(Icons.Filled.Add, null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Tambah sumber API")
+                        }
+                        Button(
+                            enabled = !fetchingAll && fetchingSourceId == null &&
+                                (app.apiSources.isNotEmpty() || app.webshareApiKeys.isNotEmpty()),
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            onClick = {
+                                fetchingAll = true
+                                scope.launch {
+                                    val notes = mutableListOf<String>()
+                                    var addedTotal = 0
+                                    if (app.webshareApiKeys.isNotEmpty()) {
+                                        val r = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                ProxyTools.fetchWebsharePoolFromKeys(app.webshareApiKeys, app.usOnly)
+                                            }
+                                        }
+                                        r.onSuccess { fetch ->
+                                            if (fetch.entries.isNotEmpty()) {
+                                                val before = app.pool.size
+                                                app.replaceWebsharePool(fetch.entries)
+                                                addedTotal += (app.pool.size - before).coerceAtLeast(0)
+                                            }
+                                            notes += fetch.failures
+                                        }.onFailure { notes += "Webshare: " + (it.message ?: "gagal") }
+                                    }
+                                    app.apiSources.forEach { source ->
+                                        val r = withContext(Dispatchers.IO) {
+                                            runCatching { ProxyTools.fetchApiPool(source) }
+                                        }
+                                        r.onSuccess { addedTotal += app.mergePoolEntries(it) }
+                                            .onFailure { notes += (it.message ?: "Gagal mengambil dari ${source.name}.") }
+                                    }
+                                    fetchingAll = false
+                                    app.notify(
+                                        "Ambil semua selesai. $addedTotal proxy baru di kolam." +
+                                            if (notes.isEmpty()) "" else "\n" + notes.joinToString("\n"),
+                                    )
+                                }
+                            },
+                        ) {
+                            if (fetchingAll) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text("Mengambil semua…")
+                            } else {
+                                Icon(Icons.Filled.CloudDownload, null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Ambil semua sumber", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text(
+                            "API key hanya tersimpan di HP ini dan hanya dikirim ke provider yang kamu isi.",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkDim,
                         )
@@ -930,6 +1079,90 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
             },
             dismissButton = {
                 TextButton({ showAddKey = false }) { Text("Batal") }
+            },
+        )
+    }
+
+
+    if (showAddSource) {
+        var preset by remember { mutableStateOf("lain") }
+        var srcName by remember { mutableStateOf("") }
+        var srcUrl by remember { mutableStateOf("") }
+        var srcKey by remember { mutableStateOf("") }
+        var srcAuth by remember { mutableStateOf("bearer") }
+        AlertDialog(
+            onDismissRequest = { showAddSource = false },
+            title = { Text("Tambah sumber API proxy") },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = preset == "lain",
+                            onClick = { preset = "lain"; if (srcName == "WaroengProxy") srcName = "" },
+                            label = { Text("Provider lain") },
+                        )
+                        FilterChip(
+                            selected = preset == "waroeng",
+                            onClick = { preset = "waroeng"; srcName = "WaroengProxy" },
+                            label = { Text("WaroengProxy") },
+                        )
+                    }
+                    if (preset == "waroeng") {
+                        Text(
+                            "WaroengProxy belum membuka endpoint API publik. Cara resminya: dashboard → Generator proxy → salin daftar → tempel di Impor proxy. Kalau kamu punya URL API dari dashboard-nya, isi di bawah ini.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkDim,
+                        )
+                    }
+                    OutlinedTextField(
+                        srcName, { srcName = it },
+                        label = { Text("Nama provider") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        srcUrl, { srcUrl = it },
+                        label = { Text("URL API daftar proxy") },
+                        placeholder = { Text("https://provider.com/api/proxies?key={key}") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "Tulis {key} di URL kalau key dikirim lewat URL. Respons boleh teks host:port:user:pass atau JSON daftar proxy.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkDim,
+                    )
+                    OutlinedTextField(
+                        srcKey, { srcKey = it },
+                        label = { Text("API key (boleh kosong)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("Cara kirim key:", style = MaterialTheme.typography.bodySmall, color = InkDim)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(srcAuth == "bearer", { srcAuth = "bearer" }, label = { Text("Bearer") })
+                        FilterChip(srcAuth == "x-api-key", { srcAuth = "x-api-key" }, label = { Text("X-API-Key") })
+                        FilterChip(srcAuth == "none", { srcAuth = "none" }, label = { Text("Di URL saja") })
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = srcName.isNotBlank() &&
+                        (srcUrl.trim().startsWith("http://") || srcUrl.trim().startsWith("https://")),
+                    onClick = {
+                        app.addApiSource(srcName, srcUrl, srcKey, srcAuth)
+                        app.notify("Sumber ${srcName.trim()} ditambahkan. Tap Ambil untuk menarik proxy-nya.")
+                        showAddSource = false
+                    },
+                ) { Text("Simpan") }
+            },
+            dismissButton = {
+                TextButton({ showAddSource = false }) { Text("Batal") }
             },
         )
     }
