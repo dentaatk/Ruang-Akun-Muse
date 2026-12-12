@@ -41,6 +41,7 @@ private fun Uri.isUnder(domains: List<String>): Boolean {
 class SessionManager(
     private val activity: ComponentActivity,
     private val onReplyDone: (accountId: String) -> Unit,
+    private val onUsage: (accountId: String, result: JSONObject) -> Unit,
     private val onChooseFile: (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean,
 ) {
     val host = FrameLayout(activity)
@@ -49,6 +50,7 @@ class SessionManager(
     private val busy = mutableSetOf<String>()
     private val io = Executors.newSingleThreadExecutor()
     private var currentId: String? = null
+    private val pendingUsage = mutableSetOf<String>()
 
     fun show(id: String) {
         val changed = currentId != id
@@ -76,6 +78,24 @@ class SessionManager(
 
     fun reload(id: String) {
         live[id]?.reload()
+    }
+
+    /**
+     * Baca usage dari sesi akun ini sendiri. Kalau WebView-nya belum hidup,
+     * dibuat tersembunyi dan script jalan setelah halaman muse.ai selesai
+     * dimuat. Hasil selalu datang lewat onUsage (ok=false bila gagal).
+     */
+    fun fetchUsage(id: String) {
+        val view = live[id] ?: create(id).also { it.visibility = View.INVISIBLE; trim() }
+        val host = runCatching { Uri.parse(view.url ?: "").host }.getOrNull()
+        if (view.progress >= 100 && host != null && (host == "muse.ai" || host.endsWith(".muse.ai"))) {
+            view.evaluateJavascript(WebScripts.USAGE, null)
+        } else if (host == null || host == "muse.ai" || host.endsWith(".muse.ai")) {
+            pendingUsage.add(id)
+        } else {
+            // Sedang di halaman login domain lain: belum bisa dibaca.
+            onUsage(id, JSONObject().put("ok", false))
+        }
     }
 
     fun flush() {
@@ -106,6 +126,7 @@ class SessionManager(
 
     private fun close(id: String) {
         busy.remove(id)
+        pendingUsage.remove(id)
         val view = live.remove(id) ?: return
         host.removeView(view)
         view.destroy()
@@ -114,7 +135,7 @@ class SessionManager(
     private fun trim() {
         while (live.size > MAX_LIVE) {
             val others = live.keys.filter { it != currentId }
-            close(others.firstOrNull { it !in busy } ?: others.first())
+            close(others.firstOrNull { it !in busy && it !in pendingUsage } ?: others.first())
         }
     }
 
@@ -162,6 +183,17 @@ class SessionManager(
                     handler.proceed(proxy.username, proxy.password)
                 } else {
                     handler.cancel()
+                }
+            }
+
+            override fun onPageFinished(v: WebView, url: String?) {
+                val host = runCatching { Uri.parse(url ?: "").host }.getOrNull()
+                if (pendingUsage.remove(id)) {
+                    if (host == "muse.ai" || host?.endsWith(".muse.ai") == true) {
+                        v.evaluateJavascript(WebScripts.USAGE, null)
+                    } else {
+                        onUsage(id, JSONObject().put("ok", false))
+                    }
                 }
             }
 
@@ -214,6 +246,7 @@ class SessionManager(
                 busy.remove(id)
                 onReplyDone(id)
             }
+            "usage" -> onUsage(id, json)
             "error" -> toast(json.optString("message", "Download gagal"))
             "file" -> {
                 val app = activity.applicationContext
