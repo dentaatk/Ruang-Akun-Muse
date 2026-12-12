@@ -38,6 +38,7 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.fragment.app.FragmentActivity
 import com.ruangakun.app.data.Account
 import com.ruangakun.app.data.AccountStore
+import com.ruangakun.app.data.ApiProxySource
 import com.ruangakun.app.data.ProxyPoolEntry
 import com.ruangakun.app.data.ProxySettings
 import com.ruangakun.app.data.parseProxyPool
@@ -70,6 +71,8 @@ class MainActivity : FragmentActivity() {
     var pool by mutableStateOf(listOf<ProxyPoolEntry>())
         private set
     var webshareApiKeys by mutableStateOf(listOf<String>())
+        private set
+    var apiSources by mutableStateOf(listOf<ApiProxySource>())
         private set
     var usOnly by mutableStateOf(true)
         private set
@@ -190,6 +193,7 @@ class MainActivity : FragmentActivity() {
         proxies = store.loadProxies(accounts)
         pool = store.loadPool()
         webshareApiKeys = store.loadWebshareApiKeys()
+        apiSources = store.loadApiSources()
         usOnly = store.usOnly
         lockEnabled = store.lockEnabled
         locked = lockEnabled
@@ -557,6 +561,7 @@ class MainActivity : FragmentActivity() {
         proxies = store.loadProxies(accounts)
         pool = store.loadPool()
         webshareApiKeys = store.loadWebshareApiKeys()
+        apiSources = store.loadApiSources()
         usOnly = store.usOnly
         proxyHealth = emptyMap()
         currentId = null
@@ -640,6 +645,29 @@ class MainActivity : FragmentActivity() {
 
     fun removeWebshareApiKey(key: String) {
         webshareApiKeys = store.removeWebshareApiKey(key)
+    }
+
+    fun addApiSource(name: String, url: String, apiKey: String, auth: String) {
+        apiSources = store.addApiSource(name, url, apiKey, auth)
+    }
+
+    fun removeApiSource(id: String) {
+        apiSources = store.removeApiSource(id)
+    }
+
+    /**
+     * Gabung entri hasil ambil API ke kolam: duplikat host:port:username
+     * dibuang, impor manual tidak dihapus. Mengembalikan jumlah baru.
+     */
+    fun mergePoolEntries(entries: List<ProxyPoolEntry>): Int {
+        val existing = pool.map { "${it.host}:${it.port}:${it.username}" }.toSet()
+        val fresh = entries.filter { "${it.host}:${it.port}:${it.username}" !in existing }
+            .distinctBy { "${it.host}:${it.port}:${it.username}" }
+        if (fresh.isNotEmpty()) {
+            pool = pool + fresh
+            store.savePool(pool)
+        }
+        return fresh.size
     }
 
     fun updateUsOnly(value: Boolean) {
