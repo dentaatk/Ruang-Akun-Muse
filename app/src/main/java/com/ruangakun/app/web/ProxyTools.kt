@@ -1,8 +1,12 @@
 package com.ruangakun.app.web
 
 import android.util.Base64
+import com.ruangakun.app.data.ApiProxySource
 import com.ruangakun.app.data.ProxyPoolEntry
+import com.ruangakun.app.data.countryFromUsername
+import com.ruangakun.app.data.parseProxyPool
 import com.ruangakun.app.data.ProxySettings
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -10,14 +14,15 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Ambil kolam proxy otomatis dari Webshare + tes kecepatan kolam.
- * API key milik pengguna, hanya tersimpan di HP dan hanya dikirim ke
- * proxy.webshare.io. Semua fungsi di sini blocking — panggil dari
- * background thread/coroutine IO.
+ * Ambil kolam proxy otomatis via API (Webshare / provider lain) + tes
+ * kecepatan kolam. API key milik pengguna, hanya tersimpan di HP dan
+ * hanya dikirim ke provider yang dipilih pengguna. Semua fungsi di sini
+ * blocking — panggil dari background thread/coroutine IO.
  */
 object ProxyTools {
 
@@ -77,6 +82,102 @@ object ProxyTools {
             page++
         }
         return result.distinctBy { "${it.host}:${it.port}:${it.username}" }
+    }
+
+
+    /**
+     * Ambil proxy dari sumber API umum milik pengguna. URL boleh
+     * mengandung {key} (diganti API key, ter-encode). Auth header sesuai
+     * pilihan sumber: Bearer / X-API-Key / tanpa header.
+     * Respons yang diterima: teks baris host:port:user:pass atau
+     * user:pass@host:port, ATAU JSON array objek (host/ip, port,
+     * username/user, password/pass) — juga dibungkus results/data/proxies.
+     * Melempar Exception Bahasa Indonesia dengan status HTTP bila gagal.
+     */
+    fun fetchApiPool(source: ApiProxySource): List<ProxyPoolEntry> {
+        val rawUrl = source.url.trim()
+        require(rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+            "URL API ${source.name} harus diawali http:// atau https://"
+        }
+        val key = source.apiKey.trim()
+        val finalUrl = rawUrl.replace("{key}", URLEncoder.encode(key, "UTF-8"))
+        val conn = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 25_000
+            setRequestProperty("Accept", "application/json, text/plain, */*")
+            setRequestProperty("User-Agent", "MusClone/1.0")
+            if (key.isNotEmpty()) {
+                when (source.auth) {
+                    "bearer" -> setRequestProperty("Authorization", "Bearer $key")
+                    "x-api-key" -> setRequestProperty("X-API-Key", key)
+                }
+            }
+        }
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            conn.disconnect()
+            throw IllegalStateException(
+                "${source.name} menjawab HTTP $code." +
+                    if (code == 401 || code == 403) " API key mungkin salah/ditolak." else " Coba lagi nanti.",
+            )
+        }
+        val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))
+            .use { it.readText() }
+        conn.disconnect()
+        val entries = parseApiBody(body, source.name)
+        if (entries.isEmpty()) {
+            throw IllegalStateException(
+                "Respons ${source.name} tidak berisi proxy yang bisa dibaca " +
+                    "(butuh teks host:port:user:pass atau JSON daftar proxy).",
+            )
+        }
+        return entries.distinctBy { "${it.host}:${it.port}:${it.username}" }
+    }
+
+    private fun parseApiBody(body: String, sourceName: String): List<ProxyPoolEntry> {
+        val trimmed = body.trim()
+        if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+            val fromJson = runCatching { parseApiJson(trimmed, sourceName) }.getOrDefault(emptyList())
+            if (fromJson.isNotEmpty()) return fromJson
+        }
+        return parseProxyPool(body).map { it.copy(source = "api:$sourceName") }
+    }
+
+    private fun parseApiJson(text: String, sourceName: String): List<ProxyPoolEntry> {
+        val array: JSONArray = if (text.startsWith("[")) {
+            JSONArray(text)
+        } else {
+            val root = JSONObject(text)
+            listOf("results", "data", "proxies", "list", "items")
+                .firstNotNullOfOrNull { root.optJSONArray(it) }
+                ?: return emptyList()
+        }
+        val result = mutableListOf<ProxyPoolEntry>()
+        for (i in 0 until array.length()) {
+            val item = array.opt(i)
+            if (item is String) {
+                result += parseProxyPool(item).map { it.copy(source = "api:$sourceName") }
+                continue
+            }
+            val o = item as? JSONObject ?: continue
+            if (o.has("valid") && !o.optBoolean("valid", true)) continue
+            val host = listOf("host", "ip", "proxy_address", "address", "server", "hostname")
+                .firstNotNullOfOrNull { o.optString(it).trim().ifBlank { null } } ?: continue
+            val port = o.optInt("port", 0).takeIf { it in 1..65535 }
+                ?: o.optString("port").toIntOrNull()?.takeIf { it in 1..65535 }
+                ?: continue
+            val username = listOf("username", "user", "login")
+                .firstNotNullOfOrNull { o.optString(it).ifBlank { null } } ?: ""
+            val password = listOf("password", "pass")
+                .firstNotNullOfOrNull { o.optString(it).ifBlank { null } } ?: ""
+            val country = listOf("country_code", "country")
+                .firstNotNullOfOrNull { o.optString(it).trim().ifBlank { null } }
+                ?.uppercase()?.takeIf { it.length == 2 }
+                ?: countryFromUsername(username)
+            result += ProxyPoolEntry(host, port, username, password, country, "api:$sourceName")
+        }
+        return result
     }
 
     /** Hasil ambil gabungan: entri kolam + pesan kegagalan per API key. */
