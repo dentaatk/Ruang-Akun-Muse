@@ -15,7 +15,7 @@ android {
         applicationId = "muse.kagebunshin"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
+        versionCode = 8
         versionName = "1.0"
     }
 
@@ -32,7 +32,13 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // APK jauh lebih kecil (ikon Compose yang tidak dipakai dibuang).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = signingConfigs.findByName("fixed")
         }
     }

@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +15,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.WindowManager
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.widget.Toast
@@ -108,6 +110,78 @@ class MainActivity : FragmentActivity() {
     private val notificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
+    // --- Izin aplikasi (kamera, mikrofon, media, notifikasi) ---
+
+    private var pendingWebPermission: PermissionRequest? = null
+
+    private val webPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            val request = pendingWebPermission
+            pendingWebPermission = null
+            if (request != null) grantWebPermission(request)
+        }
+
+    private val appPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            val granted = result.values.count { it }
+            toast("Izin aktif: $granted dari ${result.size}")
+        }
+
+    private fun hasPermission(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    /** Semua izin yang dideklarasikan, sesuai versi Android. */
+    private fun appPermissions(): Array<String> {
+        val list = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) {
+            list += Manifest.permission.READ_MEDIA_IMAGES
+            list += Manifest.permission.READ_MEDIA_VIDEO
+            list += Manifest.permission.READ_MEDIA_AUDIO
+            list += Manifest.permission.POST_NOTIFICATIONS
+        } else {
+            list += Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return list.toTypedArray()
+    }
+
+    /** Tombol menu "Izin aplikasi": minta semua izin sekaligus. */
+    fun requestAppPermissions() {
+        val missing = appPermissions().filterNot(::hasPermission)
+        if (missing.isEmpty()) toast("Semua izin sudah aktif")
+        else appPermissionLauncher.launch(missing.toTypedArray())
+    }
+
+    /** Halaman WebView minta kamera/mikrofon (getUserMedia). */
+    private fun onWebPermission(request: PermissionRequest) {
+        val needed = mutableListOf<String>()
+        if (PermissionRequest.RESOURCE_VIDEO_CAPTURE in request.resources &&
+            !hasPermission(Manifest.permission.CAMERA)
+        ) needed += Manifest.permission.CAMERA
+        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE in request.resources &&
+            !hasPermission(Manifest.permission.RECORD_AUDIO)
+        ) needed += Manifest.permission.RECORD_AUDIO
+        if (needed.isEmpty()) {
+            grantWebPermission(request)
+        } else {
+            pendingWebPermission?.deny()
+            pendingWebPermission = request
+            pickerOpen = true
+            webPermissionLauncher.launch(needed.toTypedArray())
+        }
+    }
+
+    private fun grantWebPermission(request: PermissionRequest) {
+        pickerOpen = false
+        val granted = request.resources.filter { resource ->
+            when (resource) {
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> hasPermission(Manifest.permission.CAMERA)
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> hasPermission(Manifest.permission.RECORD_AUDIO)
+                else -> false
+            }
+        }.toTypedArray()
+        if (granted.isEmpty()) request.deny() else request.grant(granted)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -124,7 +198,9 @@ class MainActivity : FragmentActivity() {
         Notifications.createChannel(this)
 
         if (SessionManager.isSupported()) {
-            sessions = SessionManager(this, ::onReplyDone, ::onUsageResult, ::chooseFile).also { manager ->
+            sessions = SessionManager(
+                this, ::onReplyDone, ::onUsageResult, ::chooseFile, ::onWebPermission,
+            ).also { manager ->
                 store.pendingDeletion = store.pendingDeletion.filterNot(manager::deleteProfile).toSet()
             }
         }
@@ -370,14 +446,39 @@ class MainActivity : FragmentActivity() {
             clearShared()
             return true
         }
+        val accept = params.acceptTypes.filter { it.isNotBlank() }
+        val wantsVideo = accept.any { it.startsWith("video") }
+        val wantsImage = accept.any { it.startsWith("image") }
+        // Halaman minta capture langsung (atribut capture): buka kamera.
+        if (params.isCaptureEnabled && (wantsVideo || wantsImage)) {
+            val capture = if (wantsVideo) videoCaptureIntent() else cameraIntent()
+            if (capture != null) {
+                return try {
+                    fileCallback = callback
+                    pickerOpen = true
+                    filePicker.launch(capture)
+                    true
+                } catch (_: ActivityNotFoundException) {
+                    fileCallback = null
+                    false
+                }
+            }
+        }
         val pick = params.createIntent().apply {
             addCategory(Intent.CATEGORY_OPENABLE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             }
         }
         val chooser = Intent.createChooser(pick, "Lampirkan")
-        cameraIntent()?.let { chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(it)) }
+        // Pilihan kamera ikut muncul bila halaman menerima foto/video.
+        val extras = mutableListOf<Intent>()
+        if (accept.isEmpty() || wantsImage) cameraIntent()?.let(extras::add)
+        if (accept.isEmpty() || wantsVideo) videoCaptureIntent()?.let(extras::add)
+        if (extras.isNotEmpty()) {
+            chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, extras.toTypedArray())
+        }
         return try {
             fileCallback = callback
             pickerOpen = true
@@ -389,18 +490,26 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun cameraIntent(): Intent? = runCatching {
+    private fun cameraIntent(): Intent? = captureIntent(
+        MediaStore.ACTION_IMAGE_CAPTURE, "foto-${System.currentTimeMillis()}.jpg",
+    )
+
+    private fun videoCaptureIntent(): Intent? = captureIntent(
+        MediaStore.ACTION_VIDEO_CAPTURE, "video-${System.currentTimeMillis()}.mp4",
+    )
+
+    private fun captureIntent(action: String, fileName: String): Intent? = runCatching {
         val dir = File(cacheDir, "camera").apply { mkdirs() }
         dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000L }
             ?.forEach { it.delete() }
         val uri = FileProvider.getUriForFile(
-            this, "$packageName.files", File(dir, "foto-${System.currentTimeMillis()}.jpg"),
+            this, "$packageName.files", File(dir, fileName),
         )
         cameraUri = uri
-        Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+        Intent(action)
             .putExtra(MediaStore.EXTRA_OUTPUT, uri)
             .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            .apply { clipData = ClipData.newRawUri("foto", uri) }
+            .apply { clipData = ClipData.newRawUri("media", uri) }
     }.getOrNull()
 
     private fun hasContent(uri: Uri): Boolean = runCatching {
