@@ -69,6 +69,11 @@ class MainActivity : FragmentActivity() {
         private set
     var usOnly by mutableStateOf(true)
         private set
+    var proxyHealth by mutableStateOf(mapOf<String, Boolean>())
+        private set
+    var pinLocked by mutableStateOf(false)
+        private set
+    val hasPin get() = store.hasPin
     /** Akun baru yang dialog proxy manualnya harus langsung dibuka di layar sesi. */
     var pendingProxySetup by mutableStateOf<String?>(null)
         private set
@@ -110,6 +115,7 @@ class MainActivity : FragmentActivity() {
         usOnly = store.usOnly
         lockEnabled = store.lockEnabled
         locked = lockEnabled
+        pinLocked = store.hasPin
         applySecureFlag()
         Notifications.createChannel(this)
 
@@ -138,11 +144,12 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (lockEnabled && stoppedAt != 0L) {
+        if ((lockEnabled || store.hasPin) && stoppedAt != 0L) {
             val limit = if (pickerOpen) LOCK_AFTER_PICKER_MS else LOCK_AFTER_MS
             if (SystemClock.elapsedRealtime() - stoppedAt > limit) {
                 locked = true
                 autoPrompt = true
+                if (store.hasPin) pinLocked = true
             }
         }
         stoppedAt = 0L
@@ -214,6 +221,7 @@ class MainActivity : FragmentActivity() {
     fun deleteAccount(id: String) {
         if (currentId == id) currentId = null
         proxies = proxies - id
+        proxyHealth = proxyHealth - id
         store.deleteProxy(id)
         update(accounts.filterNot { it.id == id })
         Notifications.cancel(this, id)
@@ -320,6 +328,56 @@ class MainActivity : FragmentActivity() {
     private fun hasContent(uri: Uri): Boolean = runCatching {
         contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize > 0 } ?: false
     }.getOrDefault(false)
+
+    fun saveAccountMeta(account: Account) =
+        update(accounts.map { if (it.id == account.id) account else it })
+
+    fun toggleFavorite(id: String) =
+        update(accounts.map { if (it.id == id) it.copy(favorite = !it.favorite) else it })
+
+    fun setProxyHealth(result: Map<String, Boolean>) { proxyHealth = result }
+
+    fun checkPin(pin: String): Boolean {
+        val ok = store.checkPin(pin)
+        if (ok) pinLocked = false
+        return ok
+    }
+    fun setPin(pin: String?) { store.setPin(pin); toast(if (pin.isNullOrEmpty()) "PIN mati" else "PIN aktif") }
+
+    private val exportDoc = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        pickerOpen = false
+        runCatching {
+            contentResolver.openOutputStream(uri)?.use {
+                it.write(store.exportJson(accounts).toByteArray(Charsets.UTF_8))
+            }
+        }.onSuccess { toast("Backup tersimpan. Jaga file-nya!") }
+            .onFailure { toast("Backup gagal") }
+    }
+    private val importDoc = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        pickerOpen = false
+        if (uri == null) return@registerForActivityResult
+        val text = runCatching {
+            contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        }.getOrNull()
+        val imported = text?.let { store.importJson(it) }
+        if (imported == null) { toast("File backup salah"); return@registerForActivityResult }
+        accounts = imported
+        proxies = store.loadProxies(accounts)
+        pool = store.loadPool()
+        webshareApiKeys = store.loadWebshareApiKeys()
+        usOnly = store.usOnly
+        proxyHealth = emptyMap()
+        currentId = null
+        updateShortcuts()
+        toast("Backup dimuat: ${accounts.size} akun")
+    }
+    fun exportBackup() { pickerOpen = true; exportDoc.launch("musclone-backup.json") }
+    fun importBackup() { pickerOpen = true; importDoc.launch(arrayOf("application/json", "text/plain")) }
 
     // --- Proxy per akun ---
 
