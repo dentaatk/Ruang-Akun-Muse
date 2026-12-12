@@ -327,9 +327,21 @@ private fun HomeScreen(app: MainActivity) {
             ) {
                 item { HeroCard(app) { showPool = true } }
                 item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        enabled = app.usageRefreshing.isEmpty() && app.accounts.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp),
+                        onClick = { app.refreshAllUsage() },
+                    ) {
+                        Text(
+                            if (app.usageRefreshing.isEmpty()) "Refresh limit"
+                            else "Membaca ${app.usageRefreshing.size}…",
+                        )
+                    }
                     OutlinedButton(
                         enabled = !checking,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(16.dp),
                         onClick = {
                             checking = true
@@ -345,7 +357,8 @@ private fun HomeScreen(app: MainActivity) {
                                 )
                             }
                         },
-                    ) { Text(if (checking) "Mengecek…" else "Cek proxy akun") }
+                    ) { Text(if (checking) "Mengecek…" else "Cek proxy") }
+                    }
                 }
                 if (app.accounts.isEmpty()) {
                     item {
@@ -549,11 +562,17 @@ private fun AccountCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 ProxyChip(app, account)
-                val meta = listOf(account.plan, account.note).filter { it.isNotBlank() }
-                    .joinToString(" · ")
+                val meta = listOf(
+                    if (account.usageUpdatedAt > 0) account.plan else "", account.note,
+                ).filter { it.isNotBlank() }.joinToString(" · ")
                 if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall,
                     color = InkDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (account.limitPercent >= 0) {
+                if (account.id in app.usageRefreshing) {
+                    Text("Membaca limit…", style = MaterialTheme.typography.bodySmall, color = InkDim)
+                } else if (account.usageUpdatedAt == 0L) {
+                    Text("Limit belum terbaca", style = MaterialTheme.typography.bodySmall, color = InkDim)
+                }
+                if (account.usageUpdatedAt > 0 && account.limitPercent >= 0) {
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         LinearProgressIndicator(
@@ -567,6 +586,17 @@ private fun AccountCard(
                     }
                     if (account.resetText.isNotBlank()) Text("Reset ${account.resetText}",
                         style = MaterialTheme.typography.bodySmall, color = InkDim)
+                    if (account.extraPercent >= 0 || account.extraText.isNotBlank()) {
+                        Text(
+                            listOf(
+                                "Token tambahan" +
+                                    if (account.extraPercent >= 0) " ${account.extraPercent}%" else "",
+                                account.extraText,
+                            ).filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall, color = InkDim,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             IconButton({ app.toggleFavorite(account.id) }) {
@@ -576,6 +606,8 @@ private fun AccountCard(
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Opsi akun", tint = InkDim) }
                 DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Refresh limit") },
+                        { menu = false; app.refreshUsage(account.id) })
                     DropdownMenuItem({ Text("Edit akun") }, { menu = false; onEdit() })
                     DropdownMenuItem({ Text("Ubah nama") }, { menu = false; onRename() })
                     DropdownMenuItem({ Text("Setel proxy") }, { menu = false; onProxy() })
@@ -1005,9 +1037,7 @@ private fun PoolEntryCard(entry: ProxyPoolEntry, isFastest: Boolean, onInstall: 
 @Composable
 private fun EditDialog(account: Account, onDismiss: () -> Unit, onSave: (Account) -> Unit) {
     var note by remember { mutableStateOf(account.note) }
-    var plan by remember { mutableStateOf(account.plan) }
-    var limit by remember { mutableStateOf(if (account.limitPercent >= 0) account.limitPercent.toString() else "") }
-    var reset by remember { mutableStateOf(account.resetText) }
+    var favorite by remember { mutableStateOf(account.favorite) }
     var color by remember { mutableStateOf(account.color) }
     val dots = listOf(0xFF14D8B8, 0xFF22C7F2, 0xFFF472B6, 0xFFF59E0B, 0xFFA3E635, 0xFF818CF8)
     AlertDialog(
@@ -1024,20 +1054,17 @@ private fun EditDialog(account: Account, onDismiss: () -> Unit, onSave: (Account
                             .clickable { color = i })
                     }
                 }
-                OutlinedTextField(note, { note = it.take(40) }, label = { Text("Catatan") }, singleLine = true)
-                OutlinedTextField(plan, { plan = it.take(20) }, label = { Text("Plan (Free/Pro)") }, singleLine = true)
-                OutlinedTextField(limit, { limit = it.filter { c -> c.isDigit() }.take(3) },
-                    label = { Text("Limit terpakai %") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                OutlinedTextField(reset, { reset = it.take(30) },
-                    label = { Text("Reset (mis. Senin 09.00)") }, singleLine = true)
+                OutlinedTextField(note, { note = it.take(40) },
+                    label = { Text("Catatan (akun buat apa)") }, singleLine = true)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Favorit", Modifier.weight(1f))
+                    Switch(favorite, { favorite = it })
+                }
             }
         },
         confirmButton = {
             TextButton({
-                onSave(account.copy(note = note.trim(), plan = plan.trim(), color = color,
-                    limitPercent = limit.toIntOrNull()?.coerceIn(0, 100) ?: -1,
-                    resetText = reset.trim()))
+                onSave(account.copy(note = note.trim(), color = color, favorite = favorite))
             }) { Text("Simpan") }
         },
         dismissButton = { TextButton(onDismiss) { Text("Batal") } },
