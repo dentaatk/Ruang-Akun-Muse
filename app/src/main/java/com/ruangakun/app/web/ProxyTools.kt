@@ -2,6 +2,7 @@ package com.ruangakun.app.web
 
 import android.util.Base64
 import com.ruangakun.app.data.ProxyPoolEntry
+import com.ruangakun.app.data.ProxySettings
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -126,6 +127,21 @@ object ProxyTools {
         } finally {
             executor.shutdownNow()
         }
+    }
+
+    /** Cek proxy akun: id akun -> hidup? Paralel, maks 6. */
+    fun testAccountProxies(proxies: Map<String, ProxySettings>): Map<String, Boolean> {
+        val active = proxies.filterValues { it.enabled && it.host.isNotBlank() && it.port in 1..65535 }
+        if (active.isEmpty()) return emptyMap()
+        val executor = Executors.newFixedThreadPool(minOf(6, active.size))
+        try {
+            val futures = active.mapValues { (_, s) ->
+                executor.submit<Long> { testOne(ProxyPoolEntry(s.host, s.port, s.username, s.password)) }
+            }
+            return futures.mapValues { (_, f) ->
+                runCatching { f.get(30, TimeUnit.SECONDS) }.getOrDefault(-1L) >= 0
+            }
+        } finally { executor.shutdownNow() }
     }
 
     private fun testOne(entry: ProxyPoolEntry): Long {
