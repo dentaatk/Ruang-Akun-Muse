@@ -37,8 +37,21 @@ object ProxyManager {
             ""
         }
 
+    /**
+     * Identitas jalur termasuk kredensial. Provider seperti WaroengProxy
+     * memakai endpoint yang sama untuk semua sesi, bedanya di username;
+     * membandingkan host:port saja membuat ganti sesi dianggap jalur sama
+     * sehingga kredensial aktif tidak diperbarui dan WebView tidak dimuat
+     * ulang. Password cukup hash-nya, tidak perlu nilai aslinya.
+     */
+    private fun identity(settings: ProxySettings): String {
+        val effective = route(settings)
+        return if (effective.isEmpty()) "" else
+            "$effective|${settings.username}|${settings.password.hashCode()}"
+    }
+
     /** True kalau jalur efektif [settings] sama dengan yang sedang diterapkan. */
-    fun isRouteApplied(settings: ProxySettings): Boolean = route(settings) == route(active)
+    fun isRouteApplied(settings: ProxySettings): Boolean = identity(settings) == identity(active)
 
     fun apply(settings: ProxySettings, onApplied: () -> Unit = {}) {
         active = settings

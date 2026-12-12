@@ -208,10 +208,13 @@ class SessionManager(
                 host: String,
                 realm: String,
             ) {
-                // Hanya jawab tantangan auth dari proxy yang dikonfigurasi,
-                // bukan dari situs lain.
+                // Tantangan auth proxy pada CONNECT tunnel dilaporkan
+                // WebView dengan host tujuan (mis. muse.ai), bukan host
+                // proxy, jadi host tidak bisa dipakai membedakan. Selama
+                // proxy akun aktif terpasang dan ada kredensialnya, jawab
+                // dengan kredensial proxy; tanpa proxy aktif, batalkan.
                 val proxy = ProxyManager.active
-                if (proxy.enabled && host == proxy.host &&
+                if (proxy.enabled &&
                     proxy.username.isNotBlank() && proxy.password.isNotBlank()
                 ) {
                     handler.proceed(proxy.username, proxy.password)
