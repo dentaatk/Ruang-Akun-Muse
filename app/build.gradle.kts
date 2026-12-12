@@ -15,7 +15,7 @@ android {
         applicationId = "muse.kagebunshin"
         minSdk = 29
         targetSdk = 35
-        versionCode = 8
+        versionCode = 9
         versionName = "1.0"
     }
 
@@ -32,13 +32,10 @@ android {
 
     buildTypes {
         release {
-            // APK jauh lebih kecil (ikon Compose yang tidak dipakai dibuang).
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro",
-            )
+            // Tanpa minify/shrink: build ringan (3,45 MB) rusak di HP user,
+            // kembali ke build ~41 MB yang terbukti jalan. Ukuran bukan prioritas.
+            isMinifyEnabled = false
+            isShrinkResources = false
             signingConfig = signingConfigs.findByName("fixed")
         }
     }
