@@ -81,6 +81,12 @@ object ProxyTools {
     }
 
 
+    /** Hasil ambil Webshare dari banyak API key: entri gabungan + kegagalan per key. */
+    data class WebshareFetchResult(
+        val entries: List<ProxyPoolEntry>,
+        val failures: List<String>,
+    )
+
     /**
      * Ambil kolam dari SEMUA API key tersimpan lalu gabung dan dedupe
      * berdasarkan host:port. Satu key gagal tidak menggagalkan key lain;
