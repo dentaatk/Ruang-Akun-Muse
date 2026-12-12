@@ -582,9 +582,9 @@ class MainActivity : FragmentActivity() {
     }
 
     /**
-     * Simpan daftar proxy yang ditempel pengguna sebagai kolam baru
-     * (mengganti isi kolam lama). Mengembalikan jumlah proxy valid;
-     * 0 berarti tidak ada baris yang bisa dipakai dan kolam tidak berubah.
+     * Impor daftar proxy tempel (mis. WaroengProxy) ke kolam: digabung
+     * dengan isi kolam yang ada, duplikat host:port:username dibuang.
+     * Mengembalikan jumlah proxy baru; 0 = tidak ada yang valid/baru.
      */
     fun savePoolFromText(text: String): Int {
         val parsed = parseProxyPool(text)
@@ -592,10 +592,22 @@ class MainActivity : FragmentActivity() {
             toast("Tidak ada proxy yang valid. Format: host:port:username:password, satu per baris.")
             return 0
         }
-        pool = parsed
-        store.savePool(parsed)
-        toast("${parsed.size} proxy tersimpan di kolam")
-        return parsed.size
+        val existing = pool.map { "${it.host}:${it.port}:${it.username}" }.toSet()
+        val fresh = parsed.filter { "${it.host}:${it.port}:${it.username}" !in existing }
+        if (fresh.isEmpty()) {
+            toast("Proxy itu sudah ada semua di kolam.")
+            return 0
+        }
+        pool = pool + fresh
+        store.savePool(pool)
+        toast("${fresh.size} proxy masuk kolam")
+        return fresh.size
+    }
+
+    /** Ambil Webshare mengganti entri Webshare saja; impor manual tetap. */
+    fun replaceWebsharePool(entries: List<ProxyPoolEntry>) {
+        pool = pool.filter { it.source != "webshare" } + entries
+        store.savePool(pool)
     }
 
     /**
@@ -609,12 +621,12 @@ class MainActivity : FragmentActivity() {
         val usage = mutableMapOf<String, Int>()
         proxies.forEach { (id, settings) ->
             if (id != accountId && settings.enabled && settings.host.isNotBlank()) {
-                val key = "${settings.host}:${settings.port}"
+                val key = "${settings.host}:${settings.port}:${settings.username}"
                 usage[key] = (usage[key] ?: 0) + 1
             }
         }
-        val entry = pool.firstOrNull { (usage["${it.host}:${it.port}"] ?: 0) == 0 }
-            ?: pool.minByOrNull { usage["${it.host}:${it.port}"] ?: 0 }
+        val entry = pool.firstOrNull { (usage["${it.host}:${it.port}:${it.username}"] ?: 0) == 0 }
+            ?: pool.minByOrNull { usage["${it.host}:${it.port}:${it.username}"] ?: 0 }
             ?: return null
         val settings = entry.toSettings()
         saveProxy(accountId, settings)
