@@ -638,6 +638,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
     var showAddSource by remember { mutableStateOf(false) }
     var fetchingSourceId by remember { mutableStateOf<String?>(null) }
     var fetchingAll by remember { mutableStateOf(false) }
+    var showClearPool by remember { mutableStateOf(false) }
 
     BackHandler { onBack() }
 
@@ -993,6 +994,20 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                     }
                 }
             }
+            item {
+                OutlinedButton(
+                    enabled = !testing && !fetching && !fetchingAll && app.pool.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFF87171)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF87171)),
+                    onClick = { showClearPool = true },
+                ) {
+                    Icon(Icons.Filled.Delete, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Hapus semua proxy", fontWeight = FontWeight.Bold)
+                }
+            }
             if (sorted.isEmpty()) {
                 item {
                     Text(
@@ -1039,6 +1054,33 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (showClearPool) {
+        AlertDialog(
+            onDismissRequest = { showClearPool = false },
+            title = { Text("Hapus semua proxy?") },
+            text = {
+                Text(
+                    "${app.pool.size} proxy di kolam akan dihapus. API key Webshare dan " +
+                        "sumber API lain tetap tersimpan, proxy yang sudah terpasang di akun tidak berubah.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkDim,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val removed = app.clearPool()
+                        showClearPool = false
+                        app.notify("$removed proxy dihapus dari kolam.")
+                    },
+                ) { Text("Hapus semua", color = Color(0xFFF87171)) }
+            },
+            dismissButton = {
+                TextButton({ showClearPool = false }) { Text("Batal") }
+            },
+        )
     }
 
     if (showAddKey) {
