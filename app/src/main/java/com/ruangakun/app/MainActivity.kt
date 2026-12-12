@@ -681,6 +681,17 @@ class MainActivity : FragmentActivity() {
         store.savePool(entries)
     }
 
+    /**
+     * Kosongkan kolam saja. Sumber API key (Webshare + provider lain) dan
+     * proxy yang sudah terpasang di akun tidak disentuh.
+     */
+    fun clearPool(): Int {
+        val removed = pool.size
+        pool = emptyList()
+        store.savePool(pool)
+        return removed
+    }
+
     /** Pasang proxy kolam tertentu (mis. yang tercepat) ke satu akun. */
     fun assignSpecificProxy(accountId: String, entry: ProxyPoolEntry) {
         saveProxy(accountId, entry.toSettings())
