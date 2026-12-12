@@ -51,36 +51,74 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Palet MusClone: navy ikon (#152655) + aksen teal-cyan.
-private val NavyDeep = Color(0xFF0B1430)
-private val Navy = Color(0xFF152655)
-private val NavyCard = Color(0xFF1C2F5E)
-private val Teal = Color(0xFF14D8B8)
-private val Cyan = Color(0xFF22C7F2)
-private val Ink = Color(0xFFEAF2FF)
-private val InkDim = Color(0xFFA9BCDD)
+// Palet MusClone: navy dalam premium + aksen teal/cyan, kuning seperlunya.
+private val NavyDeep = Color(0xFF060C22)
+private val Navy = Color(0xFF0D1A3D)
+private val NavyCard = Color(0xFF15264E)
+private val NavyCardHi = Color(0xFF1B3060)
+private val Teal = Color(0xFF16E0BE)
+private val Cyan = Color(0xFF2EC9F5)
+private val Gold = Gold
+private val Danger = Danger
+private val Ink = Color(0xFFF2F7FF)
+private val InkDim = Color(0xFFB9C9E8)
 
-private val BgGradient = Brush.verticalGradient(listOf(Navy, NavyDeep))
+private val BgGradient = Brush.verticalGradient(listOf(Color(0xFF12245A), Navy, NavyDeep))
 private val AccentGradient = Brush.horizontalGradient(listOf(Teal, Cyan))
+private val CardBorder = Brush.horizontalGradient(
+    listOf(Color.White.copy(alpha = 0.16f), Teal.copy(alpha = 0.10f), Color.White.copy(alpha = 0.05f)),
+)
 
 @Composable
 private fun AppTheme(content: @Composable () -> Unit) {
     val colors = darkColorScheme(
         primary = Teal,
-        onPrimary = Color(0xFF04241D),
+        onPrimary = Color(0xFF03231C),
+        primaryContainer = Color(0xFF0B3D38),
+        onPrimaryContainer = Color(0xFF9FF5E2),
         secondary = Cyan,
         onSecondary = Color(0xFF03222E),
+        secondaryContainer = Color(0xFF0C3550),
+        onSecondaryContainer = Color(0xFFB3E9FC),
+        tertiary = Gold,
+        onTertiary = Color(0xFF332200),
+        error = Danger,
+        onError = Color(0xFF3A0A0A),
+        errorContainer = Color(0xFF4A1616),
+        onErrorContainer = Color(0xFFFFD9D9),
         background = NavyDeep,
         onBackground = Ink,
         surface = Navy,
         onSurface = Ink,
-        surfaceVariant = NavyCard,
+        surfaceVariant = NavyCardHi,
         onSurfaceVariant = InkDim,
-        outline = Color(0xFF33508C),
-        outlineVariant = Color(0xFF27406F),
+        surfaceContainerLowest = NavyDeep,
+        surfaceContainerLow = Navy,
+        surfaceContainer = NavyCard,
+        surfaceContainerHigh = NavyCardHi,
+        surfaceContainerHighest = Color(0xFF22386B),
+        outline = Color(0xFF46639F),
+        outlineVariant = Color(0xFF2A4170),
+        inverseSurface = Ink,
+        inverseOnSurface = Navy,
+        inversePrimary = Color(0xFF0B7A66),
+        scrim = Color.Black.copy(alpha = 0.6f),
+    )
+    val type = Typography(
+        headlineSmall = MaterialTheme.typography.headlineSmall.copy(
+            fontWeight = FontWeight.ExtraBold,
+        ),
+        titleLarge = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+        titleMedium = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        titleSmall = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        bodyLarge = MaterialTheme.typography.bodyLarge.copy(color = Ink),
+        bodyMedium = MaterialTheme.typography.bodyMedium.copy(color = Ink),
+        bodySmall = MaterialTheme.typography.bodySmall.copy(color = InkDim),
+        labelLarge = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
     )
     MaterialTheme(
         colorScheme = colors,
+        typography = type,
         shapes = Shapes(
             extraSmall = RoundedCornerShape(10.dp),
             small = RoundedCornerShape(14.dp),
@@ -95,6 +133,15 @@ private fun AppTheme(content: @Composable () -> Unit) {
 @Composable
 fun AppRoot(app: MainActivity) = AppTheme {
     Box(Modifier.fillMaxSize().background(BgGradient)) {
+        // Cahaya lembut di sudut, biar latar tidak datar.
+        Box(
+            Modifier.align(Alignment.TopEnd).size(320.dp).clip(CircleShape)
+                .background(Brush.radialGradient(listOf(Teal.copy(alpha = 0.16f), Color.Transparent))),
+        )
+        Box(
+            Modifier.align(Alignment.BottomStart).size(360.dp).clip(CircleShape)
+                .background(Brush.radialGradient(listOf(Cyan.copy(alpha = 0.12f), Color.Transparent))),
+        )
         val current = app.accounts.firstOrNull { it.id == app.currentId }
         when {
             app.pinLocked -> PinScreen(app)
@@ -114,14 +161,22 @@ private fun PinScreen(app: MainActivity) {
     var wrong by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("PIN MusClone", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Box(
+            Modifier.size(76.dp).shadow(12.dp, CircleShape).clip(CircleShape)
+                .background(AccentGradient),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.Lock, null, tint = Color(0xFF03231C), modifier = Modifier.size(36.dp))
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("PIN MusClone", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Ink)
         Spacer(Modifier.height(16.dp))
         OutlinedTextField(pin, { pin = it.filter { c -> c.isDigit() }.take(8); wrong = false },
             label = { Text("PIN") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-        if (wrong) Text("PIN salah", color = Color(0xFFF28B82), modifier = Modifier.padding(top = 8.dp))
-        Button({ if (!app.checkPin(pin)) wrong = true }, Modifier.padding(top = 16.dp),
+        if (wrong) Text("PIN salah", color = Danger, modifier = Modifier.padding(top = 8.dp))
+        Button({ if (!app.checkPin(pin)) wrong = true }, Modifier.padding(top = 16.dp).fillMaxWidth().height(52.dp), shape = RoundedCornerShape(18.dp),
             enabled = pin.length >= 4) { Text("Buka") }
     }
 }
@@ -135,8 +190,9 @@ private fun Message(text: String, button: String? = null, onClick: () -> Unit = 
     ) {
         Card(
             shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.85f)),
+            colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.85f), contentColor = Ink),
             elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder),
         ) {
             Column(
                 Modifier.padding(28.dp),
@@ -213,7 +269,7 @@ private fun ProxyChip(app: MainActivity, account: Account) {
         ) {
             Box(
                 Modifier.size(7.dp).clip(CircleShape)
-                    .background(when { !active -> InkDim.copy(alpha = 0.6f); app.proxyHealth[account.id] == false -> Color(0xFFF28B82); else -> Teal }),
+                    .background(when { !active -> InkDim.copy(alpha = 0.6f); app.proxyHealth[account.id] == false -> Danger; else -> Teal }),
             )
             Text(
                 if (!active) "Tanpa proxy" else when (app.proxyHealth[account.id]) {
@@ -234,8 +290,10 @@ private fun ProxyChip(app: MainActivity, account: Account) {
 private fun SharedBanner(app: MainActivity) {
     if (app.sharedFiles.isEmpty()) return
     Surface(
-        color = NavyCard,
+        color = NavyCardHi,
+        contentColor = Ink,
         shape = RoundedCornerShape(18.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Teal.copy(alpha = 0.4f)),
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
         Row(
@@ -273,7 +331,7 @@ private fun HomeScreen(app: MainActivity) {
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Ink, navigationIconContentColor = Ink, actionIconContentColor = InkDim),
                 title = {
                     Column {
                         Text(
@@ -292,7 +350,7 @@ private fun HomeScreen(app: MainActivity) {
                     var menu by remember { mutableStateOf(false) }
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = InkDim) }
-                        DropdownMenu(menu, { menu = false }) {
+                        DropdownMenu(menu, { menu = false }, containerColor = NavyCardHi) {
                             DropdownMenuItem({ Text("Izin aplikasi") },
                                 { menu = false; app.requestAppPermissions() })
                             DropdownMenuItem({ Text("Backup") }, { menu = false; showBackupWarn = true })
@@ -319,6 +377,7 @@ private fun HomeScreen(app: MainActivity) {
                 containerColor = Teal,
                 contentColor = Color(0xFF04241D),
                 shape = RoundedCornerShape(20.dp),
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 10.dp),
             )
         },
     ) { padding ->
@@ -367,7 +426,7 @@ private fun HomeScreen(app: MainActivity) {
                     item {
                         Card(
                             shape = RoundedCornerShape(26.dp),
-                            colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.8f)),
+                            colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.8f), contentColor = Ink),
                             elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
                         ) {
                             Text(
@@ -450,6 +509,9 @@ private fun HomeScreen(app: MainActivity) {
     if (showPin) PinDialog(app) { showPin = false }
     if (showBackupWarn) {
         AlertDialog(
+            containerColor = NavyCardHi,
+            titleContentColor = Ink,
+            textContentColor = Ink,
             onDismissRequest = { showBackupWarn = false },
             title = { Text("Backup") },
             text = { Text("File berisi password proxy + API key. Jaga baik-baik.") },
@@ -471,6 +533,9 @@ private fun HomeScreen(app: MainActivity) {
     }
     deleting?.let { account ->
         AlertDialog(
+            containerColor = NavyCardHi,
+            titleContentColor = Ink,
+            textContentColor = Ink,
             onDismissRequest = { deleting = null },
             title = { Text("Hapus ${account.name}?") },
             text = { Text("Sesi login akun ini ikut dihapus dan tidak bisa dibatalkan.") },
@@ -486,8 +551,8 @@ private fun HeroCard(app: MainActivity, onPool: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().shadow(14.dp, RoundedCornerShape(28.dp))
             .clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF123B6D), Color(0xFF0B5E63))))
-            .border(1.dp, Teal.copy(alpha = 0.45f), RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF173A7A), Color(0xFF0B5E63), Color(0xFF0A4A5E))))
+            .border(1.dp, AccentGradient, RoundedCornerShape(28.dp))
             .clickable { onPool() }
             .padding(20.dp),
     ) {
@@ -498,7 +563,7 @@ private fun HeroCard(app: MainActivity, onPool: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("Kolam Proxy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
-                        "API semua provider + impor manual · tes cepat",
+                        "Webshare + impor manual · tes cepat",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkDim,
                     )
@@ -516,7 +581,7 @@ private fun HeroCard(app: MainActivity, onPool: () -> Unit) {
 
 @Composable
 private fun StatChip(text: String) {
-    Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.10f)) {
+    Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.10f), contentColor = Ink, border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))) {
         Text(
             text,
             Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -541,13 +606,11 @@ private fun AccountCard(
     Card(
         onClick = onOpen,
         shape = RoundedCornerShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.88f)),
+        colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.88f), contentColor = Ink),
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
-            if (proxyActive) AccentGradient else Brush.horizontalGradient(
-                listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.05f)),
-            ),
+            if (proxyActive) AccentGradient else CardBorder,
         ),
     ) {
         Row(
@@ -581,7 +644,7 @@ private fun AccountCard(
                         LinearProgressIndicator(
                             progress = { account.limitPercent.coerceIn(0, 100) / 100f },
                             modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(50)),
-                            color = if (account.limitPercent >= 85) Color(0xFFF28B82) else Teal,
+                            color = if (account.limitPercent >= 85) Danger else Teal,
                             trackColor = Color.White.copy(alpha = 0.12f),
                         )
                         Text("${account.limitPercent}%", style = MaterialTheme.typography.labelMedium,
@@ -604,11 +667,11 @@ private fun AccountCard(
             }
             IconButton({ app.toggleFavorite(account.id) }) {
                 Icon(Icons.Filled.Star, "Favorit",
-                    tint = if (account.favorite) Color(0xFFFFC94D) else InkDim.copy(alpha = 0.4f))
+                    tint = if (account.favorite) Gold else InkDim.copy(alpha = 0.4f))
             }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Opsi akun", tint = InkDim) }
-                DropdownMenu(menu, { menu = false }) {
+                DropdownMenu(menu, { menu = false }, containerColor = NavyCardHi) {
                     DropdownMenuItem({ Text("Refresh limit") },
                         { menu = false; app.refreshUsage(account.id) })
                     DropdownMenuItem({ Text("Edit akun") }, { menu = false; onEdit() })
@@ -657,7 +720,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = Ink, navigationIconContentColor = Ink, actionIconContentColor = InkDim),
                 navigationIcon = {
                     IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") }
                 },
@@ -682,7 +745,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
             item {
                 Card(
                     shape = RoundedCornerShape(26.dp),
-                    colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.9f)),
+                    colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.9f), contentColor = Ink),
                     elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, Teal.copy(alpha = 0.4f)),
                 ) {
@@ -751,7 +814,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                                     color = InkDim,
                                 )
                             }
-                            Switch(app.usOnly, { app.updateUsOnly(it) })
+                            Switch(app.usOnly, { app.updateUsOnly(it) }, colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF03231C), checkedTrackColor = Teal, checkedBorderColor = Teal, uncheckedThumbColor = InkDim, uncheckedTrackColor = Navy, uncheckedBorderColor = Color(0xFF46639F)))
                         }
                         Button(
                             enabled = !fetching && app.webshareApiKeys.isNotEmpty(),
@@ -851,8 +914,8 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                     enabled = !testing && !fetching && app.pool.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().height(54.dp),
                     shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFF87171)),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF87171)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Danger),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Danger),
                     onClick = { showClearPool = true },
                 ) {
                     Icon(Icons.Filled.Delete, null)
@@ -880,7 +943,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
             item {
                 Card(
                     shape = RoundedCornerShape(26.dp),
-                    colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.75f)),
+                    colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.75f), contentColor = Ink),
                     elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
                 ) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -910,6 +973,9 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
 
     if (showClearPool) {
         AlertDialog(
+            containerColor = NavyCardHi,
+            titleContentColor = Ink,
+            textContentColor = Ink,
             onDismissRequest = { showClearPool = false },
             title = { Text("Hapus semua proxy?") },
             text = {
@@ -927,7 +993,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                         showClearPool = false
                         app.notify("$removed proxy dihapus dari kolam.")
                     },
-                ) { Text("Hapus semua", color = Color(0xFFF87171)) }
+                ) { Text("Hapus semua", color = Danger) }
             },
             dismissButton = {
                 TextButton({ showClearPool = false }) { Text("Batal") }
@@ -937,6 +1003,9 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
 
     if (showAddKey) {
         AlertDialog(
+            containerColor = NavyCardHi,
+            titleContentColor = Ink,
+            textContentColor = Ink,
             onDismissRequest = { showAddKey = false },
             title = { Text("Tambah API key Webshare") },
             text = {
@@ -981,6 +1050,9 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
 
     installTarget?.let { entry ->
         AlertDialog(
+            containerColor = NavyCardHi,
+            titleContentColor = Ink,
+            textContentColor = Ink,
             onDismissRequest = { installTarget = null },
             title = { Text("Pasang proxy ke akun mana?") },
             text = {
@@ -1025,13 +1097,12 @@ private fun PoolEntryCard(entry: ProxyPoolEntry, isFastest: Boolean, onInstall: 
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isFastest) Color(0xFF0E3A3A) else NavyCard.copy(alpha = 0.88f),
+            contentColor = Ink,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = if (isFastest) 14.dp else 8.dp),
         border = androidx.compose.foundation.BorderStroke(
             if (isFastest) 2.dp else 1.dp,
-            if (isFastest) AccentGradient else Brush.horizontalGradient(
-                listOf(Color.White.copy(alpha = 0.12f), Color.White.copy(alpha = 0.04f)),
-            ),
+            if (isFastest) AccentGradient else CardBorder,
         ),
     ) {
         Row(
@@ -1048,7 +1119,7 @@ private fun PoolEntryCard(entry: ProxyPoolEntry, isFastest: Boolean, onInstall: 
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (entry.countryCode.isNotBlank()) {
-                        Surface(shape = RoundedCornerShape(50), color = Cyan.copy(alpha = 0.18f)) {
+                        Surface(shape = RoundedCornerShape(50), color = Cyan.copy(alpha = 0.18f), contentColor = Cyan, border = androidx.compose.foundation.BorderStroke(1.dp, Cyan.copy(alpha = 0.45f))) {
                             Text(
                                 entry.countryCode + " · " + countryLabel(entry.countryCode),
                                 Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -1072,16 +1143,16 @@ private fun PoolEntryCard(entry: ProxyPoolEntry, isFastest: Boolean, onInstall: 
                     val ms = entry.speedMs
                     when {
                         isFastest -> {
-                            Icon(Icons.Filled.Star, null, tint = Color(0xFFFFC94D), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.Star, null, tint = Gold, modifier = Modifier.size(18.dp))
                             Text(
                                 "Tercepat · ${entry.speedMs} ms",
-                                color = Color(0xFFFFC94D),
+                                color = Gold,
                                 fontWeight = FontWeight.Bold,
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
                         ms == null -> Text("Belum dites", color = InkDim, style = MaterialTheme.typography.bodyMedium)
-                        ms < 0 -> Text("Tidak menjawab", color = Color(0xFFF28B82), style = MaterialTheme.typography.bodyMedium)
+                        ms < 0 -> Text("Tidak menjawab", color = Danger, style = MaterialTheme.typography.bodyMedium)
                         else -> Text("$ms ms", color = Teal, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -1098,6 +1169,9 @@ private fun EditDialog(account: Account, onDismiss: () -> Unit, onSave: (Account
     var color by remember { mutableStateOf(account.color) }
     val dots = listOf(0xFF14D8B8, 0xFF22C7F2, 0xFFF472B6, 0xFFF59E0B, 0xFFA3E635, 0xFF818CF8)
     AlertDialog(
+            containerColor = NavyCardHi,
+            titleContentColor = Ink,
+            textContentColor = Ink,
         onDismissRequest = onDismiss,
         title = { Text("Edit ${account.name}") },
         text = {
@@ -1115,7 +1189,7 @@ private fun EditDialog(account: Account, onDismiss: () -> Unit, onSave: (Account
                     label = { Text("Catatan (akun buat apa)") }, singleLine = true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Favorit", Modifier.weight(1f))
-                    Switch(favorite, { favorite = it })
+                    Switch(favorite, { favorite = it }, colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF03231C), checkedTrackColor = Teal, checkedBorderColor = Teal, uncheckedThumbColor = InkDim, uncheckedTrackColor = Navy, uncheckedBorderColor = Color(0xFF46639F)))
                 }
             }
         },
@@ -1132,6 +1206,9 @@ private fun EditDialog(account: Account, onDismiss: () -> Unit, onSave: (Account
 private fun PinDialog(app: MainActivity, onDismiss: () -> Unit) {
     var pin by remember { mutableStateOf("") }
     AlertDialog(
+            containerColor = NavyCardHi,
+            titleContentColor = Ink,
+            textContentColor = Ink,
         onDismissRequest = onDismiss,
         title = { Text("PIN aplikasi") },
         text = {
@@ -1156,6 +1233,9 @@ private fun PinDialog(app: MainActivity, onDismiss: () -> Unit) {
 private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
+            containerColor = NavyCardHi,
+            titleContentColor = Ink,
+            textContentColor = Ink,
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -1176,6 +1256,9 @@ private fun ProxyChoiceDialog(
     onNone: () -> Unit,
 ) {
     AlertDialog(
+            containerColor = NavyCardHi,
+            titleContentColor = Ink,
+            textContentColor = Ink,
         onDismissRequest = onDismiss,
         title = { Text("Pakai proxy untuk akun ini?") },
         text = {
@@ -1205,6 +1288,9 @@ private fun ProxyChoiceDialog(
 private fun PastePoolDialog(app: MainActivity, onDismiss: () -> Unit, onSaved: () -> Unit) {
     var text by remember { mutableStateOf("") }
     AlertDialog(
+            containerColor = NavyCardHi,
+            titleContentColor = Ink,
+            textContentColor = Ink,
         onDismissRequest = onDismiss,
         title = { Text("Kolam proxy kosong") },
         text = {
@@ -1253,6 +1339,9 @@ private fun ProxyDialog(
     val portNumber = port.toIntOrNull() ?: 0
     val valid = !enabled || (host.isNotBlank() && portNumber in 1..65535)
     AlertDialog(
+            containerColor = NavyCardHi,
+            titleContentColor = Ink,
+            textContentColor = Ink,
         onDismissRequest = onDismiss,
         title = { Text("Proxy — ${account.name}") },
         text = {
@@ -1262,7 +1351,7 @@ private fun ProxyDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Aktif", Modifier.weight(1f))
-                    Switch(enabled, { enabled = it })
+                    Switch(enabled, { enabled = it }, colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF03231C), checkedTrackColor = Teal, checkedBorderColor = Teal, uncheckedThumbColor = InkDim, uncheckedTrackColor = Navy, uncheckedBorderColor = Color(0xFF46639F)))
                 }
                 OutlinedTextField(
                     host, { host = it }, label = { Text("Host") },
@@ -1356,7 +1445,7 @@ private fun SessionScreen(app: MainActivity, account: Account) {
         containerColor = NavyDeep,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Navy),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Navy, titleContentColor = Ink, navigationIconContentColor = Ink, actionIconContentColor = InkDim),
                 navigationIcon = {
                     IconButton({ app.open(null) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Daftar akun") }
                 },
@@ -1397,7 +1486,7 @@ private fun SessionScreen(app: MainActivity, account: Account) {
     }
 
     if (switching) {
-        ModalBottomSheet({ switching = false }, containerColor = Navy) {
+        ModalBottomSheet({ switching = false }, containerColor = NavyCard, contentColor = Ink) {
             LazyColumn(
                 Modifier.navigationBarsPadding(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -1415,7 +1504,7 @@ private fun SessionScreen(app: MainActivity, account: Account) {
                     Card(
                         onClick = { switching = false; app.open(item.id) },
                         shape = RoundedCornerShape(22.dp),
-                        colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.9f)),
+                        colors = CardDefaults.cardColors(containerColor = NavyCard.copy(alpha = 0.9f), contentColor = Ink),
                         elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
                         border = androidx.compose.foundation.BorderStroke(
                             1.dp,
@@ -1435,7 +1524,7 @@ private fun SessionScreen(app: MainActivity, account: Account) {
                                 ProxyChip(app, item)
                             }
                             if (item.id == account.id) {
-                                Surface(shape = RoundedCornerShape(50), color = Teal.copy(alpha = 0.2f)) {
+                                Surface(shape = RoundedCornerShape(50), color = Teal.copy(alpha = 0.2f), contentColor = Teal, border = androidx.compose.foundation.BorderStroke(1.dp, Teal.copy(alpha = 0.5f))) {
                                     Text(
                                         "Aktif",
                                         Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
