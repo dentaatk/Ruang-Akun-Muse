@@ -52,20 +52,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // Palet MusClone: navy dalam premium + aksen teal/cyan, kuning seperlunya.
-private val NavyDeep = Color(0xFF060C22)
-private val Navy = Color(0xFF0D1A3D)
-private val NavyCard = Color(0xFF15264E)
-private val NavyCardHi = Color(0xFF1B3060)
-private val Teal = Color(0xFF16E0BE)
-private val Cyan = Color(0xFF2EC9F5)
-private val Gold = Gold
-private val Danger = Danger
-private val Ink = Color(0xFFF2F7FF)
-private val InkDim = Color(0xFFB9C9E8)
+private val NavyDeep: Color = Color(0xFF060C22)
+private val Navy: Color = Color(0xFF0D1A3D)
+private val NavyCard: Color = Color(0xFF15264E)
+private val NavyCardHi: Color = Color(0xFF1B3060)
+private val Teal: Color = Color(0xFF16E0BE)
+private val Cyan: Color = Color(0xFF2EC9F5)
+private val Gold: Color = Color(0xFFFFC93C)
+private val Danger: Color = Color(0xFFFF5C5C)
+private val Ink: Color = Color(0xFFF2F7FF)
+private val InkDim: Color = Color(0xFFB9C9E8)
 
-private val BgGradient = Brush.verticalGradient(listOf(Color(0xFF12245A), Navy, NavyDeep))
-private val AccentGradient = Brush.horizontalGradient(listOf(Teal, Cyan))
-private val CardBorder = Brush.horizontalGradient(
+private val BgGradient: Brush = Brush.verticalGradient(listOf(Color(0xFF12245A), Navy, NavyDeep))
+private val AccentGradient: Brush = Brush.horizontalGradient(listOf(Teal, Cyan))
+private val CardBorder: Brush = Brush.horizontalGradient(
     listOf(Color.White.copy(alpha = 0.16f), Teal.copy(alpha = 0.10f), Color.White.copy(alpha = 0.05f)),
 )
 
