@@ -70,6 +70,7 @@ object ProxyTools {
                     username = o.optString("username"),
                     password = o.optString("password"),
                     countryCode = country,
+                    source = "webshare",
                 )
             }
             if (root.isNull("next") || results.length() == 0) break
@@ -104,7 +105,7 @@ object ProxyTools {
                 }
         }
         return WebshareFetchResult(
-            entries = merged.distinctBy { "${it.host}:${it.port}" },
+            entries = merged.distinctBy { "${it.host}:${it.port}:${it.username}" },
             failures = failures,
         )
     }

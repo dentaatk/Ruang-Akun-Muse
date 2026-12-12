@@ -44,8 +44,10 @@ data class ProxyPoolEntry(
     val port: Int,
     val username: String = "",
     val password: String = "",
-    /** Kode negara dari Webshare (mis. "US"); kosong untuk entri tempel manual. */
+    /** Kode negara (mis. "US", "SG"); dari Webshare atau parameter -cc-XX- di username. */
     val countryCode: String = "",
+    /** "webshare" atau "manual" (impor tempel, mis. WaroengProxy). */
+    val source: String = "manual",
     /** Hasil tes kecepatan terakhir (ms); null = belum dites, -1 = gagal/timeout. */
     val speedMs: Long? = null,
 ) {
@@ -70,10 +72,23 @@ fun parseProxyPool(text: String): List<ProxyPoolEntry> {
     return result
 }
 
-private fun parseProxyLine(line: String): ProxyPoolEntry? {
+/** Negara dari parameter username WaroengProxy: -cc-SG- = Singapura. */
+fun countryFromUsername(username: String): String =
+    Regex("""(?:^|-)cc-([A-Za-z]{2})(?:-|$)""").find(username)?.groupValues?.get(1)?.uppercase() ?: ""
+
+fun countryLabel(code: String): String = when (code.uppercase()) {
+    "SG" -> "Singapura"; "US" -> "Amerika"; "ID" -> "Indonesia"
+    "MY" -> "Malaysia"; "JP" -> "Jepang"; "GB" -> "Inggris"
+    "DE" -> "Jerman"; "NL" -> "Belanda"; "AU" -> "Australia"
+    else -> code.uppercase()
+}
+
+private fun parseProxyLine(rawLine: String): ProxyPoolEntry? {
     var username = ""
     var password = ""
-    var hostPort = line
+    // Buang skema http://, https://, socks5:// di depan bila ada.
+    var hostPort = rawLine.replace(Regex("^(?i)(https?|socks5h?)://"), "")
+    val line = hostPort
     if ('@' in line) {
         // username:password@host:port — password boleh mengandung ':'.
         val at = line.lastIndexOf('@')
@@ -105,7 +120,7 @@ private fun parseProxyLine(line: String): ProxyPoolEntry? {
     }
     if (host.isEmpty() || host.any { it.isWhitespace() || it == '/' }) return null
     if (port !in 1..65535) return null
-    return ProxyPoolEntry(host, port, username, password)
+    return ProxyPoolEntry(host, port, username, password, countryFromUsername(username), "manual")
 }
 
 class AccountStore(context: Context) {
@@ -196,7 +211,8 @@ class AccountStore(context: Context) {
                     port = it.optInt("port", 0),
                     username = it.optString("username"),
                     password = it.optString("password"),
-                    countryCode = it.optString("country"),
+                    countryCode = it.optString("country").ifBlank { countryFromUsername(it.optString("username")) },
+                    source = it.optString("source", "manual"),
                     speedMs = if (it.has("speed")) it.optLong("speed") else null,
                 )
             }
@@ -213,6 +229,7 @@ class AccountStore(context: Context) {
                     .put("username", entry.username)
                     .put("password", entry.password)
                     .put("country", entry.countryCode)
+                    .put("source", entry.source)
                     .apply { entry.speedMs?.let { put("speed", it) } },
             )
         }
