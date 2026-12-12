@@ -292,6 +292,8 @@ private fun HomeScreen(app: MainActivity) {
                     Box {
                         IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = InkDim) }
                         DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Izin aplikasi") },
+                                { menu = false; app.requestAppPermissions() })
                             DropdownMenuItem({ Text("Backup") }, { menu = false; showBackupWarn = true })
                             DropdownMenuItem({ Text("Impor backup") }, { menu = false; app.importBackup() })
                             DropdownMenuItem({ Text(if (app.hasPin) "Ubah / matikan PIN" else "Buat PIN") },
