@@ -38,7 +38,6 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.fragment.app.FragmentActivity
 import com.ruangakun.app.data.Account
 import com.ruangakun.app.data.AccountStore
-import com.ruangakun.app.data.ApiProxySource
 import com.ruangakun.app.data.ProxyPoolEntry
 import com.ruangakun.app.data.ProxySettings
 import com.ruangakun.app.data.parseProxyPool
@@ -70,7 +69,9 @@ class MainActivity : FragmentActivity() {
         private set
     var pool by mutableStateOf(listOf<ProxyPoolEntry>())
         private set
-    var apiSources by mutableStateOf(listOf<ApiProxySource>())
+    var webshareApiKeys by mutableStateOf(listOf<String>())
+        private set
+    var usOnly by mutableStateOf(true)
         private set
     var proxyHealth by mutableStateOf(mapOf<String, Boolean>())
         private set
@@ -188,7 +189,8 @@ class MainActivity : FragmentActivity() {
         accounts = store.load()
         proxies = store.loadProxies(accounts)
         pool = store.loadPool()
-        apiSources = store.loadApiSources()
+        webshareApiKeys = store.loadWebshareApiKeys()
+        usOnly = store.usOnly
         lockEnabled = store.lockEnabled
         locked = lockEnabled
         pinLocked = store.hasPin
@@ -554,7 +556,8 @@ class MainActivity : FragmentActivity() {
         accounts = imported
         proxies = store.loadProxies(accounts)
         pool = store.loadPool()
-        apiSources = store.loadApiSources()
+        webshareApiKeys = store.loadWebshareApiKeys()
+        usOnly = store.usOnly
         proxyHealth = emptyMap()
         currentId = null
         updateShortcuts()
@@ -601,6 +604,11 @@ class MainActivity : FragmentActivity() {
         return fresh.size
     }
 
+    /** Ambil Webshare mengganti entri Webshare saja; impor manual tetap. */
+    fun replaceWebsharePool(entries: List<ProxyPoolEntry>) {
+        pool = pool.filter { it.source != "webshare" } + entries
+        store.savePool(pool)
+    }
 
     /**
      * Pasang satu proxy dari kolam ke akun [accountId] (langsung aktif).
@@ -626,14 +634,12 @@ class MainActivity : FragmentActivity() {
         return settings
     }
 
-
-
-    fun addApiSource(name: String, url: String, apiKey: String, auth: String) {
-        apiSources = store.addApiSource(name, url, apiKey, auth)
+    fun addWebshareApiKey(key: String) {
+        webshareApiKeys = store.addWebshareApiKey(key)
     }
 
-    fun removeApiSource(id: String) {
-        apiSources = store.removeApiSource(id)
+    fun removeWebshareApiKey(key: String) {
+        webshareApiKeys = store.removeWebshareApiKey(key)
     }
 
     /**
@@ -651,15 +657,19 @@ class MainActivity : FragmentActivity() {
         return fresh.size
     }
 
+    fun updateUsOnly(value: Boolean) {
+        usOnly = value
+        store.usOnly = value
+    }
 
-    /** Ganti isi kolam (hasil tes kecepatan). */
+    /** Ganti isi kolam (hasil ambil otomatis Webshare / hasil tes kecepatan). */
     fun replacePool(entries: List<ProxyPoolEntry>) {
         pool = entries
         store.savePool(entries)
     }
 
     /**
-     * Kosongkan kolam saja. Sumber API key provider lain dan
+     * Kosongkan kolam saja. API key Webshare dan
      * proxy yang sudah terpasang di akun tidak disentuh.
      */
     fun clearPool(): Int {
