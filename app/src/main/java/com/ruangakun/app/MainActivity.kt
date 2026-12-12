@@ -70,11 +70,7 @@ class MainActivity : FragmentActivity() {
         private set
     var pool by mutableStateOf(listOf<ProxyPoolEntry>())
         private set
-    var webshareApiKeys by mutableStateOf(listOf<String>())
-        private set
     var apiSources by mutableStateOf(listOf<ApiProxySource>())
-        private set
-    var usOnly by mutableStateOf(true)
         private set
     var proxyHealth by mutableStateOf(mapOf<String, Boolean>())
         private set
@@ -192,9 +188,7 @@ class MainActivity : FragmentActivity() {
         accounts = store.load()
         proxies = store.loadProxies(accounts)
         pool = store.loadPool()
-        webshareApiKeys = store.loadWebshareApiKeys()
         apiSources = store.loadApiSources()
-        usOnly = store.usOnly
         lockEnabled = store.lockEnabled
         locked = lockEnabled
         pinLocked = store.hasPin
@@ -560,9 +554,7 @@ class MainActivity : FragmentActivity() {
         accounts = imported
         proxies = store.loadProxies(accounts)
         pool = store.loadPool()
-        webshareApiKeys = store.loadWebshareApiKeys()
         apiSources = store.loadApiSources()
-        usOnly = store.usOnly
         proxyHealth = emptyMap()
         currentId = null
         updateShortcuts()
@@ -609,11 +601,6 @@ class MainActivity : FragmentActivity() {
         return fresh.size
     }
 
-    /** Ambil Webshare mengganti entri Webshare saja; impor manual tetap. */
-    fun replaceWebsharePool(entries: List<ProxyPoolEntry>) {
-        pool = pool.filter { it.source != "webshare" } + entries
-        store.savePool(pool)
-    }
 
     /**
      * Pasang satu proxy dari kolam ke akun [accountId] (langsung aktif).
@@ -639,13 +626,7 @@ class MainActivity : FragmentActivity() {
         return settings
     }
 
-    fun addWebshareApiKey(key: String) {
-        webshareApiKeys = store.addWebshareApiKey(key)
-    }
 
-    fun removeWebshareApiKey(key: String) {
-        webshareApiKeys = store.removeWebshareApiKey(key)
-    }
 
     fun addApiSource(name: String, url: String, apiKey: String, auth: String) {
         apiSources = store.addApiSource(name, url, apiKey, auth)
@@ -670,19 +651,15 @@ class MainActivity : FragmentActivity() {
         return fresh.size
     }
 
-    fun updateUsOnly(value: Boolean) {
-        usOnly = value
-        store.usOnly = value
-    }
 
-    /** Ganti isi kolam (hasil ambil otomatis Webshare / hasil tes kecepatan). */
+    /** Ganti isi kolam (hasil tes kecepatan). */
     fun replacePool(entries: List<ProxyPoolEntry>) {
         pool = entries
         store.savePool(entries)
     }
 
     /**
-     * Kosongkan kolam saja. Sumber API key (Webshare + provider lain) dan
+     * Kosongkan kolam saja. Sumber API key provider lain dan
      * proxy yang sudah terpasang di akun tidak disentuh.
      */
     fun clearPool(): Int {
