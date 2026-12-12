@@ -6,7 +6,16 @@ import org.json.JSONObject
 import java.util.UUID
 
 /** id dipakai sebagai nama profil WebView dan tidak pernah dipakai ulang. */
-data class Account(val id: String, val name: String)
+data class Account(
+    val id: String,
+    val name: String,
+    val note: String = "",
+    val color: Int = 0,
+    val favorite: Boolean = false,
+    val plan: String = "",
+    val limitPercent: Int = -1,
+    val resetText: String = "",
+)
 
 /**
  * Proxy milik satu akun. Semua field mulai kosong; pengguna yang mengisinya.
@@ -102,13 +111,23 @@ class AccountStore(context: Context) {
         val array = JSONArray(prefs.getString(KEY_LIST, "[]"))
         return List(array.length()) { i ->
             val o = array.getJSONObject(i)
-            Account(o.getString("id"), o.getString("name"))
+            Account(
+                o.getString("id"), o.getString("name"),
+                o.optString("note"), o.optInt("color", 0), o.optBoolean("fav", false),
+                o.optString("plan"), o.optInt("limit", -1), o.optString("reset"),
+            )
         }
     }
 
     fun save(accounts: List<Account>) {
         val array = JSONArray()
-        accounts.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name)) }
+        accounts.forEach {
+            array.put(
+                JSONObject().put("id", it.id).put("name", it.name)
+                    .put("note", it.note).put("color", it.color).put("fav", it.favorite)
+                    .put("plan", it.plan).put("limit", it.limitPercent).put("reset", it.resetText),
+            )
+        }
         prefs.edit().putString(KEY_LIST, array.toString()).apply()
     }
 
@@ -279,6 +298,68 @@ class AccountStore(context: Context) {
         get() = prefs.getBoolean(KEY_US_ONLY, true)
         set(value) = prefs.edit().putBoolean(KEY_US_ONLY, value).apply()
 
+    // PIN aplikasi: hanya hash + salt yang disimpan.
+    var pinHash: String
+        get() = prefs.getString(KEY_PIN_HASH, "").orEmpty()
+        private set(v) = prefs.edit().putString(KEY_PIN_HASH, v).apply()
+    var pinSalt: String
+        get() = prefs.getString(KEY_PIN_SALT, "").orEmpty()
+        private set(v) = prefs.edit().putString(KEY_PIN_SALT, v).apply()
+    val hasPin get() = pinHash.isNotEmpty()
+    fun setPin(pin: String?) {
+        if (pin.isNullOrEmpty()) { pinHash = ""; pinSalt = ""; return }
+        val salt = UUID.randomUUID().toString()
+        pinSalt = salt; pinHash = hashPin(salt, pin)
+    }
+    fun checkPin(pin: String) = hasPin && hashPin(pinSalt, pin) == pinHash
+    private fun hashPin(salt: String, pin: String): String {
+        val d = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$salt:$pin".toByteArray(Charsets.UTF_8))
+        return d.joinToString("") { "%02x".format(it) }
+    }
+
+    /** Backup JSON. Berisi kredensial proxy + API key — file harus dijaga. */
+    fun exportJson(accounts: List<Account>): String {
+        val root = JSONObject().put("app", "musclone").put("v", 1)
+        val arr = JSONArray()
+        accounts.forEach {
+            arr.put(JSONObject().put("id", it.id).put("name", it.name)
+                .put("note", it.note).put("color", it.color).put("fav", it.favorite)
+                .put("plan", it.plan).put("limit", it.limitPercent).put("reset", it.resetText))
+        }
+        root.put("accounts", arr)
+        root.put("proxies", JSONObject(prefs.getString(KEY_PROXIES, "{}") ?: "{}"))
+        root.put("pool", JSONArray(prefs.getString(KEY_POOL, "[]") ?: "[]"))
+        val keys = JSONArray(); loadWebshareApiKeys().forEach { keys.put(it) }
+        root.put("webshareKeys", keys).put("usOnly", usOnly)
+        return root.toString(2)
+    }
+
+    /** Impor backup. Mengembalikan daftar akun baru, atau null kalau file salah. */
+    fun importJson(text: String): List<Account>? {
+        val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        if (root.optString("app") != "musclone") return null
+        val arr = root.optJSONArray("accounts") ?: return null
+        val accounts = List(arr.length()) { i ->
+            val o = arr.optJSONObject(i) ?: return null
+            Account(o.optString("id"), o.optString("name"), o.optString("note"),
+                o.optInt("color", 0), o.optBoolean("fav", false), o.optString("plan"),
+                o.optInt("limit", -1), o.optString("reset"))
+        }.filter { it.id.isNotBlank() && it.name.isNotBlank() }
+        save(accounts)
+        prefs.edit()
+            .putString(KEY_PROXIES, (root.optJSONObject("proxies") ?: JSONObject()).toString())
+            .putString(KEY_POOL, (root.optJSONArray("pool") ?: JSONArray()).toString())
+            .putBoolean(KEY_US_ONLY, root.optBoolean("usOnly", true))
+            .apply()
+        val keys = root.optJSONArray("webshareKeys")
+        writeWebshareApiKeys(
+            if (keys == null) emptyList()
+            else List(keys.length()) { keys.optString(it) }.filter { it.isNotBlank() },
+        )
+        return accounts
+    }
+
     /** Profil yang menunggu dihapus saat aplikasi dibuka berikutnya. */
     var pendingDeletion: Set<String>
         get() = prefs.getStringSet(KEY_DELETE, emptySet()).orEmpty().toSet()
@@ -294,6 +375,8 @@ class AccountStore(context: Context) {
         // Kunci API key tunggal v1.0, hanya dibaca untuk migrasi.
         const val KEY_WEBSHARE_KEY = "webshare_api_key"
         const val KEY_US_ONLY = "us_only"
+        const val KEY_PIN_HASH = "pin_hash"
+        const val KEY_PIN_SALT = "pin_salt"
 
         // Kunci proxy global v0.3, hanya dibaca untuk migrasi.
         const val KEY_PROXY_ENABLED = "proxy_enabled"
