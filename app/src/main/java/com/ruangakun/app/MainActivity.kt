@@ -335,7 +335,7 @@ class MainActivity : FragmentActivity() {
     fun toggleFavorite(id: String) =
         update(accounts.map { if (it.id == id) it.copy(favorite = !it.favorite) else it })
 
-    fun setProxyHealth(result: Map<String, Boolean>) { proxyHealth = result }
+    fun updateProxyHealth(result: Map<String, Boolean>) { proxyHealth = result }
 
     fun checkPin(pin: String): Boolean {
         val ok = store.checkPin(pin)
