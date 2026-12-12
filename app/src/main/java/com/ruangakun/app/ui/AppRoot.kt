@@ -44,6 +44,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.ruangakun.app.MainActivity
 import com.ruangakun.app.data.Account
 import com.ruangakun.app.data.ProxyPoolEntry
+import com.ruangakun.app.data.countryLabel
 import com.ruangakun.app.data.ProxySettings
 import com.ruangakun.app.web.ProxyTools
 import kotlinx.coroutines.Dispatchers
@@ -497,7 +498,7 @@ private fun HeroCard(app: MainActivity, onPool: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("Kolam Proxy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
-                        "Webshare · US · tes cepat",
+                        "Webshare + impor manual · tes cepat",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkDim,
                     )
@@ -744,7 +745,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text("Proxy US saja", fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "Kolam otomatis hanya mengambil proxy Amerika Serikat",
+                                    "Hanya untuk ambil otomatis Webshare. Proxy impor manual tidak disembunyikan.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = InkDim,
                                 )
@@ -779,7 +780,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                                                 }) + failureNote,
                                             )
                                         } else {
-                                            app.replacePool(fetch.entries)
+                                            app.replaceWebsharePool(fetch.entries)
                                             app.notify(
                                                 "${fetch.entries.size} proxy masuk kolam dari ${app.webshareApiKeys.size} API key. Tinggal tes kecepatan!" +
                                                     failureNote,
@@ -846,7 +847,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
             if (sorted.isEmpty()) {
                 item {
                     Text(
-                        "Kolam masih kosong. Ambil otomatis dari Webshare di atas, atau tempel daftar proxy manual di bawah.",
+                        "Kolam masih kosong. Ambil dari Webshare di atas, atau impor proxy di bawah.",
                         color = InkDim,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -856,7 +857,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
             items(sorted, key = { "${it.host}:${it.port}:${it.username}" }) { entry ->
                 PoolEntryCard(
                     entry = entry,
-                    isFastest = fastest != null && entry.host == fastest.host && entry.port == fastest.port,
+                    isFastest = fastest != null && entry.host == fastest.host && entry.port == fastest.port && entry.username == fastest.username,
                     onInstall = { installTarget = entry },
                 )
             }
@@ -867,7 +868,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                     elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
                 ) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Tempel manual", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Impor proxy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         OutlinedTextField(
                             pasteText, { pasteText = it },
                             label = { Text("Daftar proxy (satu per baris)") },
@@ -875,7 +876,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                             minLines = 3, maxLines = 6,
                         )
                         Text(
-                            "Format: host:port:username:password, host:port, atau username:password@host:port. Menyimpan mengganti isi kolam.",
+                            "Tempel daftar dari WaroengProxy dll, satu per baris: host:port:username:password atau username:password@host:port. Masuk kolam, tidak menghapus yang lama.",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkDim,
                         )
@@ -884,7 +885,7 @@ private fun PoolScreen(app: MainActivity, onBack: () -> Unit) {
                             enabled = pasteText.isNotBlank(),
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
-                        ) { Text("Simpan kolam") }
+                        ) { Text("Impor ke kolam") }
                     }
                 }
             }
@@ -1004,7 +1005,7 @@ private fun PoolEntryCard(entry: ProxyPoolEntry, isFastest: Boolean, onInstall: 
                     if (entry.countryCode.isNotBlank()) {
                         Surface(shape = RoundedCornerShape(50), color = Cyan.copy(alpha = 0.18f)) {
                             Text(
-                                entry.countryCode,
+                                entry.countryCode + " · " + countryLabel(entry.countryCode),
                                 Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Cyan,
@@ -1012,6 +1013,15 @@ private fun PoolEntryCard(entry: ProxyPoolEntry, isFastest: Boolean, onInstall: 
                             )
                         }
                     }
+                }
+                if (entry.username.isNotBlank()) {
+                    Text(
+                        entry.username.substringAfter("-s-", entry.username).take(24),
+                        color = InkDim,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val ms = entry.speedMs
@@ -1155,7 +1165,7 @@ private fun PastePoolDialog(app: MainActivity, onDismiss: () -> Unit, onSaved: (
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Tempel daftar proxy kamu (misalnya dari Webshare), satu per baris. " +
+                    "Tempel daftar proxy kamu (WaroengProxy/Webshare), satu per baris. " +
                         "Setelah tersimpan, satu proxy langsung dipasang ke akun baru ini.",
                 )
                 OutlinedTextField(
@@ -1175,7 +1185,7 @@ private fun PastePoolDialog(app: MainActivity, onDismiss: () -> Unit, onSaved: (
             TextButton(
                 { if (app.savePoolFromText(text) > 0) onSaved() },
                 enabled = text.isNotBlank(),
-            ) { Text("Simpan kolam") }
+            ) { Text("Impor ke kolam") }
         },
         dismissButton = { TextButton(onDismiss) { Text("Batal") } },
     )
@@ -1237,8 +1247,8 @@ private fun ProxyDialog(
                 Text("Kolam proxy", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "Isi kolam: ${app.pool.size} proxy. Ambil otomatis dari Webshare dan tes " +
-                        "kecepatan ada di kartu Kolam Proxy layar utama. Menyimpan daftar baru " +
-                        "di sini mengganti isi kolam yang lama.",
+                        "kecepatan ada di kartu Kolam Proxy layar utama. Impor daftar baru " +
+                        "di sini menambah isi kolam, tidak menghapus yang lama.",
                     style = MaterialTheme.typography.bodySmall,
                     color = InkDim,
                 )
@@ -1252,7 +1262,7 @@ private fun ProxyDialog(
                     { if (app.savePoolFromText(poolText) > 0) poolText = "" },
                     enabled = poolText.isNotBlank(),
                     shape = RoundedCornerShape(16.dp),
-                ) { Text("Simpan kolam") }
+                ) { Text("Impor ke kolam") }
                 Button(
                     {
                         val assigned = app.assignPoolProxy(account.id)
