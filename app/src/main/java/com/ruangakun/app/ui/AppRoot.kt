@@ -96,6 +96,7 @@ fun AppRoot(app: MainActivity) = AppTheme {
     Box(Modifier.fillMaxSize().background(BgGradient)) {
         val current = app.accounts.firstOrNull { it.id == app.currentId }
         when {
+            app.pinLocked -> PinScreen(app)
             app.locked -> Message("MusClone terkunci", "Buka kunci", app::unlock)
             app.sessions == null -> Message(
                 "WebView di HP ini belum mendukung banyak profil. Perbarui \"Android System WebView\" dan Chrome dari Play Store, lalu buka lagi.",
@@ -103,6 +104,24 @@ fun AppRoot(app: MainActivity) = AppTheme {
             current == null -> HomeScreen(app)
             else -> SessionScreen(app, current)
         }
+    }
+}
+
+@Composable
+private fun PinScreen(app: MainActivity) {
+    var pin by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("PIN MusClone", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        OutlinedTextField(pin, { pin = it.filter { c -> c.isDigit() }.take(8); wrong = false },
+            label = { Text("PIN") }, singleLine = true,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+        if (wrong) Text("PIN salah", color = Color(0xFFF28B82), modifier = Modifier.padding(top = 8.dp))
+        Button({ if (!app.checkPin(pin)) wrong = true }, Modifier.padding(top = 16.dp),
+            enabled = pin.length >= 4) { Text("Buka") }
     }
 }
 
@@ -132,7 +151,7 @@ private fun Message(text: String, button: String? = null, onClick: () -> Unit = 
 }
 
 @Composable
-private fun Avatar(name: String, size: Int = 52) {
+private fun Avatar(name: String, size: Int = 52, colorIndex: Int = -1) {
     val palettes = listOf(
         listOf(Color(0xFF14D8B8), Color(0xFF0E7C86)),
         listOf(Color(0xFF22C7F2), Color(0xFF2563EB)),
@@ -141,7 +160,7 @@ private fun Avatar(name: String, size: Int = 52) {
         listOf(Color(0xFFA3E635), Color(0xFF059669)),
         listOf(Color(0xFF818CF8), Color(0xFF4F46E5)),
     )
-    val colors = palettes[Math.floorMod(name.hashCode(), palettes.size)]
+    val colors = palettes[if (colorIndex in palettes.indices) colorIndex else Math.floorMod(name.hashCode(), palettes.size)]
     Box(
         Modifier.size(size.dp).shadow(6.dp, CircleShape).clip(CircleShape)
             .background(Brush.linearGradient(colors))
@@ -193,10 +212,14 @@ private fun ProxyChip(app: MainActivity, account: Account) {
         ) {
             Box(
                 Modifier.size(7.dp).clip(CircleShape)
-                    .background(if (active) Teal else InkDim.copy(alpha = 0.6f)),
+                    .background(when { !active -> InkDim.copy(alpha = 0.6f); app.proxyHealth[account.id] == false -> Color(0xFFF28B82); else -> Teal }),
             )
             Text(
-                if (active) "Proxy aktif · ${settings.host}:${settings.port}" else "Tanpa proxy",
+                if (!active) "Tanpa proxy" else when (app.proxyHealth[account.id]) {
+                    true -> "Proxy hidup"
+                    false -> "Proxy mati"
+                    null -> "Proxy aktif"
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = if (active) Teal else InkDim,
                 maxLines = 1,
@@ -234,6 +257,11 @@ private fun HomeScreen(app: MainActivity) {
     var renaming by remember { mutableStateOf<Account?>(null) }
     var deleting by remember { mutableStateOf<Account?>(null) }
     var showPool by rememberSaveable { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Account?>(null) }
+    var showPin by remember { mutableStateOf(false) }
+    var showBackupWarn by remember { mutableStateOf(false) }
+    var checking by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     if (showPool) {
         PoolScreen(app) { showPool = false }
@@ -253,13 +281,23 @@ private fun HomeScreen(app: MainActivity) {
                             fontWeight = FontWeight.ExtraBold,
                         )
                         Text(
-                            "Satu Muse, banyak klon akun",
+                            "${app.accounts.size} akun",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkDim,
                         )
                     }
                 },
                 actions = {
+                    var menu by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Menu", tint = InkDim) }
+                        DropdownMenu(menu, { menu = false }) {
+                            DropdownMenuItem({ Text("Backup") }, { menu = false; showBackupWarn = true })
+                            DropdownMenuItem({ Text("Impor backup") }, { menu = false; app.importBackup() })
+                            DropdownMenuItem({ Text(if (app.hasPin) "Ubah / matikan PIN" else "Buat PIN") },
+                                { menu = false; showPin = true })
+                        }
+                    }
                     IconToggleButton(checked = app.lockEnabled, onCheckedChange = { app.toggleLock() }) {
                         Icon(
                             Icons.Filled.Lock,
@@ -288,6 +326,27 @@ private fun HomeScreen(app: MainActivity) {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item { HeroCard(app) { showPool = true } }
+                item {
+                    OutlinedButton(
+                        enabled = !checking,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        onClick = {
+                            checking = true
+                            scope.launch {
+                                val r = withContext(Dispatchers.IO) {
+                                    ProxyTools.testAccountProxies(app.proxies)
+                                }
+                                app.setProxyHealth(r)
+                                checking = false
+                                app.notify(
+                                    if (r.isEmpty()) "Belum ada proxy aktif."
+                                    else "Proxy hidup: ${r.values.count { it }}/${r.size}",
+                                )
+                            }
+                        },
+                    ) { Text(if (checking) "Mengecek…" else "Cek proxy akun") }
+                }
                 if (app.accounts.isEmpty()) {
                     item {
                         Card(
@@ -304,7 +363,7 @@ private fun HomeScreen(app: MainActivity) {
                         }
                     }
                 }
-                items(app.accounts, key = { it.id }) { account ->
+                items(app.accounts.sortedByDescending { it.favorite }, key = { it.id }) { account ->
                     AccountCard(
                         app = app,
                         account = account,
@@ -312,6 +371,7 @@ private fun HomeScreen(app: MainActivity) {
                         onRename = { renaming = account },
                         onProxy = { proxyTarget = account },
                         onDelete = { deleting = account },
+                        onEdit = { editing = account },
                     )
                 }
             }
@@ -368,6 +428,19 @@ private fun HomeScreen(app: MainActivity) {
             )
         }
     }
+    editing?.let { account ->
+        EditDialog(account, { editing = null }) { editing = null; app.saveAccountMeta(it) }
+    }
+    if (showPin) PinDialog(app) { showPin = false }
+    if (showBackupWarn) {
+        AlertDialog(
+            onDismissRequest = { showBackupWarn = false },
+            title = { Text("Backup") },
+            text = { Text("File berisi password proxy + API key. Jaga baik-baik.") },
+            confirmButton = { TextButton({ showBackupWarn = false; app.exportBackup() }) { Text("Simpan") } },
+            dismissButton = { TextButton({ showBackupWarn = false }) { Text("Batal") } },
+        )
+    }
     proxyTarget?.let { account ->
         ProxyDialog(app, account, { proxyTarget = null }) {
             proxyTarget = null
@@ -409,7 +482,7 @@ private fun HeroCard(app: MainActivity, onPool: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("Kolam Proxy", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(
-                        "Ambil otomatis dari Webshare, filter US, tes kecepatan",
+                        "Webshare · US · tes cepat",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkDim,
                     )
@@ -418,7 +491,7 @@ private fun HeroCard(app: MainActivity, onPool: () -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatChip("${app.accounts.size} akun")
-                StatChip("${app.pool.size} proxy di kolam")
+                StatChip("${app.pool.size} di kolam")
                 StatChip("$activeProxies proxy aktif")
             }
         }
@@ -445,6 +518,7 @@ private fun AccountCard(
     onRename: () -> Unit,
     onProxy: () -> Unit,
     onDelete: () -> Unit,
+    onEdit: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     val proxyActive = app.proxyFor(account.id).enabled
@@ -464,7 +538,7 @@ private fun AccountCard(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 16.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(account.name)
+            Avatar(account.name, colorIndex = account.color)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
@@ -475,10 +549,34 @@ private fun AccountCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 ProxyChip(app, account)
+                val meta = listOf(account.plan, account.note).filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.bodySmall,
+                    color = InkDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (account.limitPercent >= 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LinearProgressIndicator(
+                            progress = { account.limitPercent.coerceIn(0, 100) / 100f },
+                            modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(50)),
+                            color = if (account.limitPercent >= 85) Color(0xFFF28B82) else Teal,
+                            trackColor = Color.White.copy(alpha = 0.12f),
+                        )
+                        Text("${account.limitPercent}%", style = MaterialTheme.typography.labelMedium,
+                            color = InkDim)
+                    }
+                    if (account.resetText.isNotBlank()) Text("Reset ${account.resetText}",
+                        style = MaterialTheme.typography.bodySmall, color = InkDim)
+                }
+            }
+            IconButton({ app.toggleFavorite(account.id) }) {
+                Icon(Icons.Filled.Star, "Favorit",
+                    tint = if (account.favorite) Color(0xFFFFC94D) else InkDim.copy(alpha = 0.4f))
             }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "Opsi akun", tint = InkDim) }
                 DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Edit akun") }, { menu = false; onEdit() })
                     DropdownMenuItem({ Text("Ubah nama") }, { menu = false; onRename() })
                     DropdownMenuItem({ Text("Setel proxy") }, { menu = false; onProxy() })
                     DropdownMenuItem({ Text("Hapus") }, { menu = false; onDelete() })
@@ -905,6 +1003,72 @@ private fun PoolEntryCard(entry: ProxyPoolEntry, isFastest: Boolean, onInstall: 
 }
 
 @Composable
+private fun EditDialog(account: Account, onDismiss: () -> Unit, onSave: (Account) -> Unit) {
+    var note by remember { mutableStateOf(account.note) }
+    var plan by remember { mutableStateOf(account.plan) }
+    var limit by remember { mutableStateOf(if (account.limitPercent >= 0) account.limitPercent.toString() else "") }
+    var reset by remember { mutableStateOf(account.resetText) }
+    var color by remember { mutableStateOf(account.color) }
+    val dots = listOf(0xFF14D8B8, 0xFF22C7F2, 0xFFF472B6, 0xFFF59E0B, 0xFFA3E635, 0xFF818CF8)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit ${account.name}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    dots.forEachIndexed { i, c ->
+                        Box(Modifier.size(34.dp).clip(CircleShape).background(Color(c))
+                            .border(if (color == i) 3.dp else 1.dp,
+                                if (color == i) Color.White else Color.Transparent, CircleShape)
+                            .clickable { color = i })
+                    }
+                }
+                OutlinedTextField(note, { note = it.take(40) }, label = { Text("Catatan") }, singleLine = true)
+                OutlinedTextField(plan, { plan = it.take(20) }, label = { Text("Plan (Free/Pro)") }, singleLine = true)
+                OutlinedTextField(limit, { limit = it.filter { c -> c.isDigit() }.take(3) },
+                    label = { Text("Limit terpakai %") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                OutlinedTextField(reset, { reset = it.take(30) },
+                    label = { Text("Reset (mis. Senin 09.00)") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton({
+                onSave(account.copy(note = note.trim(), plan = plan.trim(), color = color,
+                    limitPercent = limit.toIntOrNull()?.coerceIn(0, 100) ?: -1,
+                    resetText = reset.trim()))
+            }) { Text("Simpan") }
+        },
+        dismissButton = { TextButton(onDismiss) { Text("Batal") } },
+    )
+}
+
+@Composable
+private fun PinDialog(app: MainActivity, onDismiss: () -> Unit) {
+    var pin by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("PIN aplikasi") },
+        text = {
+            OutlinedTextField(pin, { pin = it.filter { c -> c.isDigit() }.take(8) },
+                label = { Text("PIN baru (4-8 angka)") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
+        },
+        confirmButton = {
+            TextButton({ app.setPin(pin); onDismiss() }, enabled = pin.length >= 4) { Text("Simpan") }
+        },
+        dismissButton = {
+            Row {
+                if (app.hasPin) TextButton({ app.setPin(null); onDismiss() }) { Text("Matikan") }
+                TextButton(onDismiss) { Text("Batal") }
+            }
+        },
+    )
+}
+
+@Composable
 private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
@@ -1163,7 +1327,7 @@ private fun SessionScreen(app: MainActivity, account: Account) {
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                 }
-                items(app.accounts, key = { it.id }) { item ->
+                items(app.accounts.sortedByDescending { it.favorite }, key = { it.id }) { item ->
                     Card(
                         onClick = { switching = false; app.open(item.id) },
                         shape = RoundedCornerShape(22.dp),
